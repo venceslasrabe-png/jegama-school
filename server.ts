@@ -39,7 +39,7 @@ import {
   sanitizeDbForClient,
   sanitizeSubmittedDocuments,
   saveDatabase,
-} from './server/db';
+} from './server/db.ts';
 import type {
   AcademicYearArchive,
   ArchivedStudentRecord,
@@ -70,7 +70,7 @@ import type {
   TrainingUnit,
   UserAccount,
   UserRole,
-} from './src/types';
+} from './src/types.ts';
 
 interface ActorContext {
   id: string;
@@ -3711,7 +3711,7 @@ async function startServer() {
     });
   }
 
-  const port = 3000;
+  const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`Jegama Scool serveur actif sur http://0.0.0.0:${port}`);
   });

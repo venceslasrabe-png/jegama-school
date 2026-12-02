@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import type { SchoolDatabase } from '../src/types';
+import type { SchoolDatabase } from '../src/types.ts';
 import {
   ALL_TRAINING_UNITS,
   createSeedDatabase,
@@ -11,7 +11,7 @@ import {
   ensureRecouvrementData,
   ensureReinscriptionData,
   ensureTeacherSeedData,
-} from '../src/shared/schoolEngine';
+} from '../src/shared/schoolEngine.ts';
 
 export {
   addAuditLog,
@@ -54,7 +54,7 @@ export {
   sanitizeDbForClient,
   sanitizeSubmittedDocuments,
   suggestNextClassAndCycle,
-} from '../src/shared/schoolEngine';
+} from '../src/shared/schoolEngine.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'school-db.json');
