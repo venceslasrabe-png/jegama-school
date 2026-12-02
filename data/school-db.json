@@ -111,7 +111,7 @@
       "role": "surveillant",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.255Z",
+      "lastLogin": "2026-12-02T13:46:56.765Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -127,7 +127,7 @@
       "role": "direction",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.404Z",
+      "lastLogin": "2026-12-02T13:46:56.779Z",
       "siteId": "all",
       "allowedUnits": [
         "prescolaire",
@@ -144,7 +144,7 @@
       "role": "admin",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.409Z",
+      "lastLogin": "2026-12-02T13:46:56.785Z",
       "siteId": "all",
       "allowedUnits": [
         "prescolaire",
@@ -224,7 +224,7 @@
       "poleTitle": "Directeur Préscolaire & Primaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.390Z"
+      "lastLogin": "2026-12-02T13:46:56.741Z"
     },
     {
       "id": "usr-s2-gest-pre",
@@ -238,7 +238,7 @@
       "poleTitle": "Gestionnaire Préscolaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.377Z"
+      "lastLogin": "2026-12-02T13:46:56.714Z"
     },
     {
       "id": "usr-s2-gest-pri",
@@ -252,7 +252,7 @@
       "poleTitle": "Gestionnaire Primaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.384Z"
+      "lastLogin": "2026-12-02T13:46:56.727Z"
     },
     {
       "id": "usr-s2-dir-cl",
@@ -267,7 +267,7 @@
       "poleTitle": "Directeur Collège & Lycée · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.399Z"
+      "lastLogin": "2026-12-02T13:46:56.752Z"
     },
     {
       "id": "usr-s2-guerite",
@@ -284,7 +284,7 @@
       "poleTitle": "Guérite & Surveillance · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.341Z"
+      "lastLogin": "2026-12-02T13:46:56.772Z"
     },
     {
       "id": "usr-s2-enseignant",
@@ -301,7 +301,7 @@
       "poleTitle": "Corps Enseignant · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.353Z"
+      "lastLogin": "2026-12-02T13:46:56.658Z"
     },
     {
       "id": "usr-s2-scolarite",
@@ -318,7 +318,7 @@
       "poleTitle": "Service Scolarité · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.360Z"
+      "lastLogin": "2026-12-02T13:46:56.671Z"
     },
     {
       "id": "usr-s2-caisse",
@@ -335,7 +335,7 @@
       "poleTitle": "Caisse & Recouvrement · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.365Z"
+      "lastLogin": "2026-12-02T13:46:56.684Z"
     },
     {
       "id": "usr-s2-secretariat",
@@ -352,7 +352,7 @@
       "poleTitle": "Secrétariat Pédagogique · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T12:17:27.371Z"
+      "lastLogin": "2026-12-02T13:46:56.697Z"
     }
   ],
   "periods": [

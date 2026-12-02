@@ -3244,6 +3244,46 @@ export function ensureMultiSiteData(db: SchoolDatabase): SchoolDatabase {
   return db;
 }
 
+const LOGIN_IDENTIFIER_ALIASES: Record<string, string> = {
+  'guerite.site1': 'guerite',
+  's1.guerite': 'guerite',
+  'enseignant.site1': 'enseignant',
+  's1.enseignant': 'enseignant',
+  'scolarite.site1': 'scolarite',
+  's1.scolarite': 'scolarite',
+  'caisse.site1': 'caisse',
+  's1.caisse': 'caisse',
+  'secretariat.site1': 'secretariat',
+  's1.secretariat': 'secretariat',
+  's2.guerite': 'guerite.site2',
+  'guerite2': 'guerite.site2',
+  's2.enseignant': 'enseignant.site2',
+  's2.scolarite': 'scolarite.site2',
+  's2.caisse': 'caisse.site2',
+  's2.secretariat': 'secretariat.site2',
+  'directeur.general': 'direction',
+  'dg': 'direction',
+};
+
+export function findUserByLoginIdentifier(
+  db: SchoolDatabase,
+  rawInput: string
+): UserAccount | undefined {
+  const cleaned = (rawInput || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!cleaned) return undefined;
+  const localPart = cleaned.endsWith('@jegama-school.cg')
+    ? cleaned.slice(0, -'@jegama-school.cg'.length)
+    : cleaned;
+  const target = LOGIN_IDENTIFIER_ALIASES[localPart] || localPart;
+
+  let user = (db.users || []).find((u) => u.username.toLowerCase() === target);
+  if (!user) {
+    ensureMultiSiteData(db);
+    user = (db.users || []).find((u) => u.username.toLowerCase() === target);
+  }
+  return user;
+}
+
 export function addAuditLog(
   db: SchoolDatabase,
   actor: { id: string; fullName: string; role: UserRole; siteId?: SiteId | 'all' },

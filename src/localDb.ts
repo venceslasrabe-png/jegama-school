@@ -20,6 +20,7 @@ import {
   ensureReinscriptionData,
   ensureTeacherSeedData,
   evaluateStudentAutoFollowUp,
+  findUserByLoginIdentifier,
   getDefaultCollectionAutomation,
   getDefaultScopeForRole,
   getDefaultSites,
@@ -139,19 +140,31 @@ function hydrateDb(raw: SchoolDatabase | null): SchoolDatabase {
 }
 
 export async function loadLocalDatabase(): Promise<SchoolDatabase> {
-  if (memoryCache) return memoryCache;
+  if (memoryCache) {
+    const beforeCount = memoryCache.users?.length || 0;
+    ensureMultiSiteData(memoryCache);
+    if ((memoryCache.users?.length || 0) > beforeCount) {
+      await saveLocalDatabase(memoryCache);
+    }
+    return memoryCache;
+  }
 
   const fromIdb = await readFromIdb();
   if (fromIdb) {
+    const beforeCount = fromIdb.users?.length || 0;
     memoryCache = hydrateDb(fromIdb);
+    if ((memoryCache.users?.length || 0) > beforeCount) {
+      await saveLocalDatabase(memoryCache);
+    }
     return memoryCache;
   }
 
   try {
     const raw = localStorage.getItem(LS_FALLBACK_KEY);
     if (raw) {
-      memoryCache = hydrateDb(JSON.parse(raw) as SchoolDatabase);
-      await writeToIdb(memoryCache);
+      const parsed = JSON.parse(raw) as SchoolDatabase;
+      memoryCache = hydrateDb(parsed);
+      await saveLocalDatabase(memoryCache);
       return memoryCache;
     }
   } catch {
@@ -262,11 +275,7 @@ export async function handleLocalApiRequest<T>(
 
   if (method === 'POST' && path === '/api/auth/login') {
     const { username, password } = parseBody<{ username?: string; password?: string }>(options);
-    const rawIdentifier = (username || '').trim().toLowerCase();
-    const normalizedUsername = rawIdentifier.endsWith('@jegama-school.cg')
-      ? rawIdentifier.replace('@jegama-school.cg', '')
-      : rawIdentifier;
-    const user = db.users.find((u) => u.username.toLowerCase() === normalizedUsername);
+    const user = findUserByLoginIdentifier(db, username || '');
     if (!user) throw new Error('Identifiant introuvable.');
     if (!user.active) throw new Error('Compte utilisateur désactivé par l’administrateur.');
     if (user.password !== password) throw new Error('Mot de passe incorrect.');

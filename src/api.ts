@@ -90,23 +90,38 @@ export async function apiRequest<T>(
     headers['x-user-role'] = session.role;
   }
 
+  const doFetch = () => fetch(`${API_BASE}${url}`, { ...options, headers });
+
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${url}`, { ...options, headers });
+    res = await doFetch();
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && url.startsWith('/api/')) {
+      await new Promise((r) => setTimeout(r, 600));
+      res = await doFetch();
+    }
   } catch {
     if (url.startsWith('/api/')) {
-      staticLocalMode = true;
-      return handleLocalApiRequest<T>(url, options, session);
+      try {
+        await new Promise((r) => setTimeout(r, 600));
+        res = await doFetch();
+      } catch {
+        // Offline or unreachable backend: serve from persistent local browser DB without poisoning mode
+        return handleLocalApiRequest<T>(url, options, session);
+      }
+    } else {
+      throw new Error('Connexion au serveur impossible.');
     }
-    throw new Error('Connexion au serveur impossible.');
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   const isJson = contentType.includes('application/json');
+  const isTransientGateway = res.status === 502 || res.status === 503 || res.status === 504;
 
-  // Static hosts (e.g. Netlify) return HTML (404 or SPA index.html) for /api/*
+  // Static hosts (e.g. Netlify) return HTML (200 SPA index.html or 404) for /api/*
   if (!isJson && url.startsWith('/api/')) {
-    staticLocalMode = true;
+    if (!isTransientGateway) {
+      staticLocalMode = true;
+    }
     return handleLocalApiRequest<T>(url, options, session);
   }
 
@@ -114,9 +129,10 @@ export async function apiRequest<T>(
   try {
     data = isJson ? await res.json() : await res.text();
   } catch {
-    // Empty or malformed JSON on a 404/405 static response -> fallback to local DB
     if (url.startsWith('/api/')) {
-      staticLocalMode = true;
+      if (!isTransientGateway) {
+        staticLocalMode = true;
+      }
       return handleLocalApiRequest<T>(url, options, session);
     }
     throw new Error(`Réponse serveur invalide (${res.status}).`);
@@ -125,8 +141,6 @@ export async function apiRequest<T>(
   const hasBackendErrorField =
     typeof data === 'object' && data !== null && 'error' in data;
 
-  // If a proxy/static host returned a 404/405/501 JSON without our backend's { error } schema,
-  // no Express API is reachable -> switch seamlessly to persistent browser DB.
   if (
     !res.ok &&
     url.startsWith('/api/') &&

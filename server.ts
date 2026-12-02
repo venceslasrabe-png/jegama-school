@@ -24,7 +24,9 @@ import {
   ensureReinscriptionData,
   ensureTeacherSeedData,
   evaluateStudentAutoFollowUp,
+  findUserByLoginIdentifier,
   getDefaultCollectionAutomation,
+  getDefaultScopeForRole,
   getDefaultSites,
   getFeeForReinscription,
   getTeacherCumulativeHours,
@@ -173,13 +175,7 @@ async function startServer() {
   app.post('/api/auth/login', (req, res) => {
     const { username, password } = req.body as { username?: string; password?: string };
     const db = loadDatabase();
-    const rawIdentifier = (username || '').trim().toLowerCase();
-    const normalizedUsername = rawIdentifier.endsWith('@jegama-school.cg')
-      ? rawIdentifier.replace('@jegama-school.cg', '')
-      : rawIdentifier;
-    const user = db.users.find(
-      (u) => u.username.toLowerCase() === normalizedUsername
-    );
+    const user = findUserByLoginIdentifier(db, username || '');
     if (!user) {
       res.status(401).json({ error: 'Identifiant introuvable.' });
       return;
@@ -193,9 +189,19 @@ async function startServer() {
       return;
     }
     user.lastLogin = new Date().toISOString();
+    const scope = getDefaultScopeForRole(user.role);
     saveDatabase(db);
     const { password: _p, ...safeUser } = user;
-    res.json({ user: safeUser });
+    res.json({
+      user: {
+        ...safeUser,
+        siteId: user.siteId || scope.siteId,
+        allowedUnits:
+          user.allowedUnits && user.allowedUnits.length > 0
+            ? user.allowedUnits
+            : scope.allowedUnits,
+      },
+    });
   });
 
   app.post('/api/auth/parent-login', (req, res) => {
