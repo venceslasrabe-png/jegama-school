@@ -31,7 +31,11 @@ export const SurveillanceView: React.FC<{
   session: SessionUser;
   onRefresh: () => Promise<void>;
 }> = ({ state, session, onRefresh }) => {
-  const canModify = session.role === 'surveillant' || session.role === 'admin';
+  const canModify =
+    session.role === 'surveillant' ||
+    session.role === 'gestionnaire' ||
+    session.role === 'directeur_unite' ||
+    session.role === 'admin';
   const isReadOnly = session.role === 'direction' || session.role === 'secretariat' || !canModify;
 
   const [scanInput, setScanInput] = useState('');

@@ -86,16 +86,60 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   secretariat: 'Secrétariat académique',
   surveillant: 'Surveillance & Guérite',
   parent: 'Parent / Tuteur',
-  direction: 'Direction générale',
+  gestionnaire: 'Gestionnaire d’unité',
+  directeur_unite: 'Directeur d’unités',
+  direction: 'Directeur Général',
   admin: 'Administrateur',
 };
 
 export const CYCLES: SchoolCycle[] = [
-  'Maternelle',
+  'Préscolaire',
   'Primaire',
   'Collège',
   'Lycée Général',
   'Lycée Technique',
+];
+
+export const TRAINING_UNITS: Array<{
+  id: 'prescolaire' | 'primaire' | 'college' | 'lycee';
+  label: string;
+  shortLabel: string;
+  pole: 'prescolaire_primaire' | 'college_lycee';
+  poleLabel: string;
+  cycles: SchoolCycle[];
+}> = [
+  {
+    id: 'prescolaire',
+    label: 'Préscolaire',
+    shortLabel: 'Préscolaire',
+    pole: 'prescolaire_primaire',
+    poleLabel: 'Pôle Préscolaire & Primaire',
+    cycles: ['Préscolaire'],
+  },
+  {
+    id: 'primaire',
+    label: 'Primaire',
+    shortLabel: 'Primaire',
+    pole: 'prescolaire_primaire',
+    poleLabel: 'Pôle Préscolaire & Primaire',
+    cycles: ['Primaire'],
+  },
+  {
+    id: 'college',
+    label: 'Collège',
+    shortLabel: 'Collège',
+    pole: 'college_lycee',
+    poleLabel: 'Pôle Collège & Lycée',
+    cycles: ['Collège'],
+  },
+  {
+    id: 'lycee',
+    label: 'Lycée',
+    shortLabel: 'Lycée',
+    pole: 'college_lycee',
+    poleLabel: 'Pôle Collège & Lycée',
+    cycles: ['Lycée Général', 'Lycée Technique'],
+  },
 ];
 
 export const PROGRAMS: SchoolProgram[] = ['Congolais', 'Français'];

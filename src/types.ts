@@ -1,3 +1,19 @@
+export type SiteId = 'site-1' | 'site-2';
+
+export type TrainingUnit = 'prescolaire' | 'primaire' | 'college' | 'lycee';
+
+export interface SchoolSite {
+  id: SiteId;
+  code: string;
+  name: string;
+  shortName: string;
+  address: string;
+  city: string;
+  phone: string;
+  directorGeneralNote?: string;
+  active: boolean;
+}
+
 export type UserRole =
   | 'enseignant'
   | 'scolarite'
@@ -5,11 +21,13 @@ export type UserRole =
   | 'secretariat'
   | 'surveillant'
   | 'parent'
+  | 'gestionnaire'
+  | 'directeur_unite'
   | 'direction'
   | 'admin';
 
 export type SchoolCycle =
-  | 'Maternelle'
+  | 'Préscolaire'
   | 'Primaire'
   | 'Collège'
   | 'Lycée Général'
@@ -38,6 +56,9 @@ export interface UserAccount {
   username: string;
   fullName: string;
   role: UserRole;
+  siteId?: SiteId | 'all';
+  allowedUnits?: TrainingUnit[];
+  poleTitle?: string;
   password?: string;
   active: boolean;
   lastLogin: string | null;
@@ -72,6 +93,7 @@ export interface SchoolSettings {
 
 export interface EvaluationPeriod {
   id: string;
+  siteId?: SiteId;
   label: string;
   academicYear: string;
   startDate: string;
@@ -89,6 +111,7 @@ export interface FeeInstallment {
 
 export interface FeeGridItem {
   id: string;
+  siteId?: SiteId;
   classId?: string | null;
   className?: string;
   cycle: SchoolCycle;
@@ -102,6 +125,7 @@ export interface FeeGridItem {
 
 export interface SchoolClass {
   id: string;
+  siteId?: SiteId;
   name: string;
   cycle: SchoolCycle;
   program: SchoolProgram;
@@ -112,6 +136,7 @@ export interface SchoolClass {
 
 export interface Subject {
   id: string;
+  siteId?: SiteId;
   code: string;
   name: string;
   cycle: SchoolCycle;
@@ -134,6 +159,7 @@ export interface ParentTutor {
 
 export interface Student {
   id: string;
+  siteId?: SiteId;
   cardId: string;
   cardStatus: CardStatus;
   replacedCardIds: string[];
@@ -154,6 +180,7 @@ export interface Student {
 
 export interface PaymentNotification {
   id: string;
+  siteId?: SiteId;
   studentId: string;
   studentName: string;
   cardId: string;
@@ -166,6 +193,7 @@ export interface PaymentNotification {
 
 export interface Payment {
   id: string;
+  siteId?: SiteId;
   receiptNumber: string;
   studentId: string;
   amountPaid: number;
@@ -232,6 +260,7 @@ export interface Bulletin {
 
 export interface AuditLog {
   id: string;
+  siteId?: SiteId | 'all';
   timestamp: string;
   userId: string;
   userName: string;
@@ -305,6 +334,7 @@ export type PayslipStatus = 'brouillon' | 'valide' | 'paye';
 
 export interface Teacher {
   id: string;
+  siteId?: SiteId;
   matricule: string;
   firstName: string;
   lastName: string;
@@ -329,6 +359,7 @@ export interface Teacher {
 
 export interface CycleHourlyRate {
   id: string;
+  siteId?: SiteId;
   cycle: SchoolCycle;
   program: SchoolProgram;
   baseHourlyRateFcfa: number;
@@ -473,6 +504,7 @@ export interface ReenrollmentRecord {
 
 export interface SchoolDatabase {
   settings: SchoolSettings;
+  sites?: SchoolSite[];
   users: UserAccount[];
   periods: EvaluationPeriod[];
   feeGrid: FeeGridItem[];
@@ -503,6 +535,7 @@ export interface SchoolDatabase {
     collectionRemindersSeeded?: boolean;
     reinscriptionsSeeded?: boolean;
     classFeesSeeded?: boolean;
+    multiSiteSeeded?: boolean;
   };
 }
 

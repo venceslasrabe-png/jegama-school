@@ -4,11 +4,13 @@ import {
   ArrowUpRight,
   BookOpen,
   Briefcase,
+  Building2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   CreditCard,
   GraduationCap,
+  Layers,
   Lock,
   RefreshCw,
   Settings,
@@ -16,9 +18,14 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import type { AppState } from '../api';
-import type { UserRole } from '../types';
-import { formatDateTimeFr, formatFcfa, ROLE_LABELS } from '../utils/format';
+import type { AppState, SessionUser } from '../api';
+import {
+  ALL_TRAINING_UNITS,
+  computeDashboardSummary,
+  filterDatabaseByScope,
+} from '../shared/schoolEngine';
+import type { SiteId, TrainingUnit, UserRole } from '../types';
+import { formatDateTimeFr, formatFcfa, ROLE_LABELS, TRAINING_UNITS } from '../utils/format';
 
 export type NavSection =
   | 'dashboard'
@@ -35,11 +42,36 @@ export type NavSection =
 
 export const DashboardView: React.FC<{
   state: AppState;
+  fullState?: AppState;
+  session: SessionUser;
   role: UserRole;
+  activeSiteFilter?: SiteId | 'all';
+  activeUnitFilter?: TrainingUnit | 'all';
+  onSelectSiteFilter?: (site: SiteId | 'all') => void;
+  onSelectUnitFilter?: (unit: TrainingUnit | 'all') => void;
   onNavigate: (section: NavSection) => void;
-}> = ({ state, role, onNavigate }) => {
+}> = ({
+  state,
+  fullState,
+  session,
+  role,
+  activeSiteFilter = 'all',
+  activeUnitFilter = 'all',
+  onSelectSiteFilter,
+  onSelectUnitFilter,
+  onNavigate,
+}) => {
   const { summary } = state;
   const rubriquesRailRef = useRef<HTMLDivElement | null>(null);
+  const consolidatedState = fullState || state;
+  const isGlobalScope =
+    session.siteId === 'all' ||
+    (!session.siteId && (role === 'admin' || role === 'direction'));
+  const assignedSiteId: SiteId = session.siteId === 'site-2' ? 'site-2' : 'site-1';
+  const userAllowedUnits =
+    session.allowedUnits && session.allowedUnits.length > 0
+      ? session.allowedUnits
+      : ALL_TRAINING_UNITS;
 
   const scrollRubriques = (dir: 'left' | 'right') => {
     const el = rubriquesRailRef.current;
@@ -49,21 +81,28 @@ export const DashboardView: React.FC<{
 
   const canAccess = (section: NavSection): { allowed: boolean; modeLabel: string; required: string } => {
     if (role === 'direction') {
-      return { allowed: true, modeLabel: 'Lecture seule', required: '' };
+      return { allowed: true, modeLabel: 'Supervision (lecture seule)', required: '' };
     }
     if (role === 'admin') {
       return { allowed: true, modeLabel: 'Accès complet', required: '' };
     }
+    const isUnitManager = role === 'gestionnaire' || role === 'directeur_unite';
     switch (section) {
       case 'scolarite':
+        if (isUnitManager) {
+          return { allowed: true, modeLabel: 'Gérer & encaisser (unité)', required: '' };
+        }
         if (role === 'scolarite' || role === 'caisse') {
           return { allowed: true, modeLabel: 'Modifier & encaisser', required: '' };
         }
         if (role === 'secretariat') {
           return { allowed: true, modeLabel: 'Consulter', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Scolarité / Caisse' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Gestionnaire / Scolarité' };
       case 'reinscriptions':
+        if (isUnitManager) {
+          return { allowed: true, modeLabel: 'Réinscrire & promouvoir', required: '' };
+        }
         if (role === 'scolarite') {
           return { allowed: true, modeLabel: 'Réinscrire & promouvoir', required: '' };
         }
@@ -73,13 +112,16 @@ export const DashboardView: React.FC<{
         if (role === 'secretariat') {
           return { allowed: true, modeLabel: 'Consulter', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Scolarité' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Gestionnaire / Scolarité' };
       case 'recouvrement':
-        if (role === 'caisse' || role === 'scolarite') {
+        if (isUnitManager || role === 'caisse' || role === 'scolarite') {
           return { allowed: true, modeLabel: 'Relancer & encaisser', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Caisse / Scolarité' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Gestionnaire / Caisse' };
       case 'notes':
+        if (isUnitManager) {
+          return { allowed: true, modeLabel: 'Saisir & valider', required: '' };
+        }
         if (role === 'enseignant') {
           return { allowed: true, modeLabel: 'Enregistrer les notes', required: '' };
         }
@@ -89,27 +131,30 @@ export const DashboardView: React.FC<{
         if (role === 'secretariat') {
           return { allowed: true, modeLabel: 'Saisir & consulter', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Enseignant / Scolarité' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Enseignant / Gestionnaire' };
       case 'secretariat':
-        if (role === 'secretariat') {
-          return { allowed: true, modeLabel: 'Modifier', required: '' };
+        if (isUnitManager || role === 'secretariat') {
+          return { allowed: true, modeLabel: 'Classes & bulletins', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Secrétariat académique' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Directeur unité / Secrétariat' };
       case 'enseignants':
-        if (role === 'secretariat' || role === 'caisse') {
+        if (isUnitManager || role === 'secretariat' || role === 'caisse') {
           return { allowed: true, modeLabel: 'Gérer & paie', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Secrétariat / Caisse' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Gestionnaire / Secrétariat' };
       case 'surveillance':
+        if (isUnitManager) {
+          return { allowed: true, modeLabel: 'Pointer & superviser', required: '' };
+        }
         if (role === 'surveillant') {
           return { allowed: true, modeLabel: 'Pointer & modifier', required: '' };
         }
         if (role === 'secretariat') {
           return { allowed: true, modeLabel: 'Consulter', required: '' };
         }
-        return { allowed: false, modeLabel: 'Non autorisé', required: 'Surveillant' };
+        return { allowed: false, modeLabel: 'Non autorisé', required: 'Surveillant / Gestionnaire' };
       case 'archives':
-        if (role === 'secretariat' || role === 'caisse' || role === 'scolarite') {
+        if (isUnitManager || role === 'secretariat' || role === 'caisse' || role === 'scolarite') {
           return { allowed: true, modeLabel: 'Consulter & archiver', required: '' };
         }
         return { allowed: false, modeLabel: 'Non autorisé', required: 'Administration / Staff' };
@@ -129,6 +174,8 @@ export const DashboardView: React.FC<{
     summary.pendingGradesCount ??
     state.grades.filter((g) => g.validationStatus === 'en_attente').length;
 
+  const isUnitStaff = role === 'gestionnaire' || role === 'directeur_unite';
+
   const modules: Array<{
     id: NavSection;
     title: string;
@@ -146,7 +193,7 @@ export const DashboardView: React.FC<{
       metricValue: `${summary.collectionRatePercent}% · ${formatFcfa(summary.totalCollectedFcfa)}`,
       icon: <CreditCard className="w-5 h-5 text-blue-900" />,
       badgeCount:
-        role === 'caisse' || role === 'direction' || role === 'admin'
+        role === 'caisse' || isUnitStaff || role === 'direction' || role === 'admin'
           ? summary.pendingNotificationsCount
           : undefined,
     },
@@ -158,7 +205,7 @@ export const DashboardView: React.FC<{
       metricValue: `${summary.reinscritCount ?? 0} réinscrit(s) · ${summary.studentsToReinscrireCount ?? 0} en attente`,
       icon: <RefreshCw className="w-5 h-5 text-blue-900" />,
       badgeCount:
-        role === 'scolarite' || role === 'direction' || role === 'admin'
+        role === 'scolarite' || isUnitStaff || role === 'direction' || role === 'admin'
           ? summary.studentsToReinscrireCount
           : undefined,
     },
@@ -170,7 +217,7 @@ export const DashboardView: React.FC<{
       metricValue: `${summary.overdueStudentsCount ?? 0} dossier(s) · ${formatFcfa(summary.totalOverdueFcfa ?? 0)}`,
       icon: <ShieldAlert className="w-5 h-5 text-blue-900" />,
       badgeCount:
-        role === 'caisse' || role === 'scolarite' || role === 'direction' || role === 'admin'
+        role === 'caisse' || role === 'scolarite' || isUnitStaff || role === 'direction' || role === 'admin'
           ? summary.pendingFollowUpsCount ?? summary.overdueStudentsCount
           : undefined,
     },
@@ -182,7 +229,7 @@ export const DashboardView: React.FC<{
       metricValue: `${pendingGradesCount} à valider · ${state.grades.length} total`,
       icon: <ClipboardCheck className="w-5 h-5 text-blue-900" />,
       badgeCount:
-        role === 'scolarite' || role === 'admin' || role === 'direction' || role === 'enseignant'
+        role === 'scolarite' || isUnitStaff || role === 'admin' || role === 'direction' || role === 'enseignant'
           ? pendingGradesCount
           : undefined,
     },
@@ -236,6 +283,35 @@ export const DashboardView: React.FC<{
     },
   ];
 
+  const visibleSites = isGlobalScope
+    ? consolidatedState.sites || []
+    : (consolidatedState.sites || []).filter((s) => s.id === assignedSiteId);
+
+  const siteMetrics = visibleSites.map((site) => {
+    const filtered = filterDatabaseByScope(
+      consolidatedState,
+      site.id,
+      ALL_TRAINING_UNITS
+    );
+    const siteSummary = computeDashboardSummary(filtered as never);
+    return { site, summary: siteSummary, classesCount: filtered.classes.length };
+  });
+
+  const unitMetrics = TRAINING_UNITS.map((u) => {
+    const unitScope = filterDatabaseByScope(
+      consolidatedState,
+      activeSiteFilter === 'all' ? session.siteId || 'all' : activeSiteFilter,
+      [u.id]
+    );
+    const unitSummary = computeDashboardSummary(unitScope as never);
+    return {
+      ...u,
+      allowed: userAllowedUnits.includes(u.id),
+      classesCount: unitScope.classes.length,
+      summary: unitSummary,
+    };
+  });
+
   return (
     <div className="space-y-6 sm:space-y-8">
       {/* Header summary */}
@@ -247,7 +323,10 @@ export const DashboardView: React.FC<{
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
             {state.settings.address}, {state.settings.city} · Année scolaire{' '}
             <span className="font-mono text-slate-700">{state.settings.currentAcademicYear}</span>
-            {' · '}Profil actif : <span className="font-medium text-slate-700">{ROLE_LABELS[role]}</span>
+            {' · '}Profil actif :{' '}
+            <span className="font-medium text-slate-700">
+              {session.poleTitle || ROLE_LABELS[role]}
+            </span>
           </p>
         </div>
       </div>
@@ -301,6 +380,170 @@ export const DashboardView: React.FC<{
           </div>
           <div className="mt-1 text-xs text-slate-500">
             Sur {state.bulletins.length} édités
+          </div>
+        </div>
+      </div>
+
+      {/* Gouvernance Multi-Sites & 4 Unités de Formation */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Site(s) accessible(s) */}
+        <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-blue-900 shrink-0" />
+              {isGlobalScope ? 'Gestion indépendante par Site' : 'Mon Site · Gestion indépendante'}
+            </h2>
+            {isGlobalScope && onSelectSiteFilter && activeSiteFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => onSelectSiteFilter('all')}
+                className="text-xs font-semibold text-blue-900 hover:underline"
+              >
+                Vue consolidée
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3">
+            {siteMetrics.map(({ site, summary: siteSum, classesCount }) => {
+              const isSelected = activeSiteFilter === site.id;
+              return (
+                <button
+                  key={site.id}
+                  type="button"
+                  disabled={!isGlobalScope || !onSelectSiteFilter}
+                  onClick={() =>
+                    isGlobalScope &&
+                    onSelectSiteFilter &&
+                    onSelectSiteFilter(isSelected ? 'all' : site.id)
+                  }
+                  className={`text-left p-3.5 rounded-lg border transition-colors ${
+                    isSelected || !isGlobalScope
+                      ? 'border-[#0B1933] bg-[#EEF4FC]/70'
+                      : 'border-slate-200 bg-slate-50/50 hover:border-blue-900'
+                  } ${!isGlobalScope ? 'cursor-default' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-[#0B1933] text-[#E5A923] rounded">
+                        {site.code}
+                      </span>
+                      <span className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
+                        {site.name}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-500 shrink-0 tabular-nums">
+                      {classesCount} cl.
+                    </span>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Effectif</div>
+                      <div className="font-mono font-bold text-slate-900 tabular-nums">
+                        {siteSum.totalStudents}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Recouvrement</div>
+                      <div className="font-mono font-bold text-emerald-700 tabular-nums">
+                        {siteSum.collectionRatePercent}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Encaissé</div>
+                      <div className="font-mono font-semibold text-slate-800 tabular-nums truncate">
+                        {formatFcfa(siteSum.totalCollectedFcfa)}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {!isGlobalScope && visibleSites[0] && (
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Accès cloisonné sur <span className="font-semibold text-slate-700">{visibleSites[0].shortName}</span> ({visibleSites[0].address}) · Aucun accès aux écrans ni données d’un autre site.
+            </p>
+          )}
+        </div>
+
+        {/* Architecture 4 Unités & Pôles de Direction */}
+        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-blue-900 shrink-0" />
+              4 Unités de Formation & Chaîne de Direction
+            </h2>
+            {onSelectUnitFilter && activeUnitFilter !== 'all' && userAllowedUnits.length > 1 && (
+              <button
+                type="button"
+                onClick={() => onSelectUnitFilter('all')}
+                className="text-xs font-semibold text-blue-900 hover:underline"
+              >
+                Toutes mes unités
+              </button>
+            )}
+          </div>
+
+          {/* 2 Direction Poles under Directeur Général */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
+              <div className="font-semibold text-[#0B1933]">Pôle 1 · Directeur Préscolaire & Primaire</div>
+              <div className="text-[11px] text-slate-600 mt-0.5">
+                2 gestionnaires dédiés (Préscolaire + Primaire) · Supervision Directeur Général
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
+              <div className="font-semibold text-[#0B1933]">Pôle 2 · Directeur Collège & Lycée</div>
+              <div className="text-[11px] text-slate-600 mt-0.5">
+                Gestion unifiée du Collège et du Lycée · Supervision Directeur Général
+              </div>
+            </div>
+          </div>
+
+          {/* 4 Units grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {unitMetrics.map((unit) => {
+              const isSelected = activeUnitFilter === unit.id;
+              return (
+                <button
+                  key={unit.id}
+                  type="button"
+                  disabled={!unit.allowed || !onSelectUnitFilter}
+                  onClick={() =>
+                    unit.allowed &&
+                    onSelectUnitFilter &&
+                    onSelectUnitFilter(isSelected ? 'all' : unit.id)
+                  }
+                  className={`text-left p-3 rounded-lg border transition-colors flex flex-col justify-between gap-2 ${
+                    isSelected
+                      ? 'border-[#0B1933] bg-[#EEF4FC]'
+                      : unit.allowed
+                        ? 'border-slate-200 bg-white hover:border-blue-900'
+                        : 'border-slate-200 bg-slate-100/70 opacity-55 cursor-not-allowed'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-display text-xs font-bold text-slate-900 truncate">
+                      {unit.label}
+                    </span>
+                    {!unit.allowed && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                      {unit.summary.totalStudents}{' '}
+                      <span className="text-[11px] font-sans font-normal text-slate-500">él.</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                      <span>{unit.classesCount} cl.</span>
+                      <span className="font-mono font-semibold text-emerald-700">
+                        {unit.summary.collectionRatePercent}%
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

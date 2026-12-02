@@ -29,11 +29,13 @@ import {
 } from 'lucide-react';
 import { apiRequest, type AppState, type SessionUser } from '../api';
 import {
+  ALL_TRAINING_UNITS,
   buildReminderMessageText,
   computeAdjustedFeeItem,
   computeStudentRecoveryProfile,
   distributeFeeInstallments,
   evaluateStudentAutoFollowUp,
+  getAllowedCyclesForUnits,
   getDefaultCollectionAutomation,
   getFeeForReinscription,
   resolveFeeGridItem,
@@ -51,6 +53,7 @@ import type {
   ReminderStatus,
   SchoolCycle,
   SchoolProgram,
+  SiteId,
   Student,
   StudentFollowUpPlan,
   StudentRecoveryProfile,
@@ -111,15 +114,35 @@ const AUTO_CHANNEL_LABELS: Record<CollectionAutomationSettings['primaryChannel']
 export const ScolariteView: React.FC<{
   state: AppState;
   session: SessionUser;
+  activeSiteId?: SiteId;
   initialTab?: ScolariteTab;
   requestedTab?: { tab: ScolariteTab; nonce: number } | null;
   onOpenNotesValidation?: () => void;
   onRefresh: () => Promise<void>;
-}> = ({ state, session, initialTab, requestedTab, onOpenNotesValidation, onRefresh }) => {
+}> = ({
+  state,
+  session,
+  activeSiteId = 'site-1',
+  initialTab,
+  requestedTab,
+  onOpenNotesValidation,
+  onRefresh,
+}) => {
   const isCaisse = session.role === 'caisse';
-  const canModifyScolarite = session.role === 'scolarite' || session.role === 'admin';
-  const canCollectCaisse = session.role === 'caisse' || session.role === 'scolarite' || session.role === 'admin';
+  const isUnitStaff = session.role === 'gestionnaire' || session.role === 'directeur_unite';
+  const canModifyScolarite = session.role === 'scolarite' || isUnitStaff || session.role === 'admin';
+  const canCollectCaisse =
+    session.role === 'caisse' || session.role === 'scolarite' || isUnitStaff || session.role === 'admin';
   const isReadOnly = session.role === 'direction' || session.role === 'secretariat';
+  const allowedCycles = useMemo(
+    () =>
+      getAllowedCyclesForUnits(
+        session.allowedUnits && session.allowedUnits.length > 0
+          ? session.allowedUnits
+          : ALL_TRAINING_UNITS
+      ),
+    [session.allowedUnits]
+  );
 
   const [activeTab, setActiveTab] = useState<ScolariteTab>(
     requestedTab?.tab || initialTab || (isCaisse ? 'caisse' : 'dossiers')
@@ -200,7 +223,7 @@ export const ScolariteView: React.FC<{
   }>({
     decision: 'passage',
     nextAcademicYear: state.settings.currentAcademicYear,
-    nextCycle: 'Primaire',
+    nextCycle: allowedCycles[0] || 'Primaire',
     nextProgram: 'Congolais',
     nextClassId: '',
     parentPhone: '',
@@ -300,7 +323,7 @@ export const ScolariteView: React.FC<{
     birthPlace: 'Pointe-Noire',
     gender: 'F' as 'M' | 'F',
     photoUrl: '',
-    cycle: 'Primaire' as SchoolCycle,
+    cycle: (allowedCycles[0] || 'Primaire') as SchoolCycle,
     program: 'Congolais' as SchoolProgram,
     classId: '',
     parentMode: 'existing' as 'existing' | 'new',
@@ -600,6 +623,7 @@ export const ScolariteView: React.FC<{
               birthPlace: enrollForm.birthPlace,
               gender: enrollForm.gender,
               photoUrl: enrollForm.photoUrl || undefined,
+              siteId: activeSiteId,
               cycle: enrollForm.cycle,
               program: enrollForm.program,
               classId: enrollForm.classId || null,
@@ -612,6 +636,7 @@ export const ScolariteView: React.FC<{
               birthPlace: enrollForm.birthPlace,
               gender: enrollForm.gender,
               photoUrl: enrollForm.photoUrl || undefined,
+              siteId: activeSiteId,
               cycle: enrollForm.cycle,
               program: enrollForm.program,
               classId: enrollForm.classId || null,
@@ -1173,9 +1198,9 @@ export const ScolariteView: React.FC<{
       return;
     }
 
-    let defaultCycle: SchoolCycle = 'Maternelle';
+    let defaultCycle: SchoolCycle = allowedCycles[0] || 'Préscolaire';
     let defaultProgram: SchoolProgram = 'Français';
-    for (const c of CYCLES) {
+    for (const c of allowedCycles) {
       for (const p of PROGRAMS) {
         if (!state.feeGrid.some((f) => !f.classId && f.cycle === c && f.program === p)) {
           defaultCycle = c;
@@ -1189,6 +1214,7 @@ export const ScolariteView: React.FC<{
     setFeeModalMode('create');
     setEditingFee({
       id: 'new',
+      siteId: activeSiteId,
       classId: null,
       cycle: defaultCycle,
       program: defaultProgram,
@@ -1214,7 +1240,7 @@ export const ScolariteView: React.FC<{
       if (feeModalMode === 'create') {
         await apiRequest(
           '/api/fee-grid',
-          { method: 'POST', body: JSON.stringify(editingFee) },
+          { method: 'POST', body: JSON.stringify({ ...editingFee, siteId: activeSiteId }) },
           session
         );
       } else {
@@ -1820,7 +1846,7 @@ export const ScolariteView: React.FC<{
                 className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="all">Tous les cycles</option>
-                {CYCLES.map((c) => (
+                {allowedCycles.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -2229,7 +2255,7 @@ export const ScolariteView: React.FC<{
                 className="w-full sm:w-auto px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="all">Tous les cycles</option>
-                {CYCLES.map((c) => (
+                {allowedCycles.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -3200,7 +3226,7 @@ export const ScolariteView: React.FC<{
                 className="w-full sm:w-auto px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="all">Tous les cycles</option>
-                {CYCLES.map((c) => (
+                {allowedCycles.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -3860,7 +3886,7 @@ export const ScolariteView: React.FC<{
                 {formatFcfa(feeStats.min)} – {formatFcfa(feeStats.max)}
               </div>
               <div className="mt-1 text-[11px] text-slate-500">
-                Maternelle à Lycée
+                Préscolaire à Lycée
               </div>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -4377,7 +4403,7 @@ export const ScolariteView: React.FC<{
                   }}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  {CYCLES.map((c) => (
+                  {allowedCycles.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -4629,7 +4655,7 @@ export const ScolariteView: React.FC<{
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  {CYCLES.map((c) => (
+                  {allowedCycles.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -4826,7 +4852,7 @@ export const ScolariteView: React.FC<{
                     }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    {CYCLES.map((c) => (
+                    {allowedCycles.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -5212,7 +5238,7 @@ export const ScolariteView: React.FC<{
                                   }}
                                   className="px-2 py-1 border border-slate-300 rounded bg-white"
                                 >
-                                  {CYCLES.map((c) => (
+                                  {allowedCycles.map((c) => (
                                     <option key={c} value={c}>
                                       {c}
                                     </option>
@@ -5667,7 +5693,7 @@ export const ScolariteView: React.FC<{
                         }
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                       >
-                        {CYCLES.map((c) => (
+                        {allowedCycles.map((c) => (
                           <option key={c} value={c}>
                             {c}
                           </option>

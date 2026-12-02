@@ -59,7 +59,10 @@ export const ArchivesView: React.FC<{
 }> = ({ state, session, onRefresh, embedded = false, openNewYearSignal = 0 }) => {
   const isReadOnly = session.role === 'direction';
   const canArchiveData =
-    !isReadOnly && ['admin', 'secretariat', 'caisse', 'scolarite'].includes(session.role);
+    !isReadOnly &&
+    ['admin', 'secretariat', 'caisse', 'scolarite', 'gestionnaire', 'directeur_unite'].includes(
+      session.role
+    );
   const canCloseYearAndDelete = session.role === 'admin';
 
   const [busy, setBusy] = useState(false);

@@ -5,6 +5,7 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import {
   addAuditLog,
+  ALL_TRAINING_UNITS,
   buildAcademicYearArchive,
   buildMailtoLaunchUrl,
   buildReminderMessageText,
@@ -19,16 +20,21 @@ import {
   distributeFeeInstallments,
   ensureArchiveSeedData,
   ensureClassFeeGridData,
+  ensureMultiSiteData,
   ensureReinscriptionData,
   ensureTeacherSeedData,
   evaluateStudentAutoFollowUp,
   getDefaultCollectionAutomation,
+  getDefaultSites,
   getFeeForReinscription,
   getTeacherCumulativeHours,
+  isWithinActorScope,
   loadDatabase,
+  normalizeSchoolCycle,
   recalculateClassBulletins,
   resolveFeeGridItem,
   runAutomaticOverdueNotifications,
+  sanitizeDbForClient,
   saveDatabase,
 } from './server/db';
 import type {
@@ -52,10 +58,13 @@ import type {
   ReminderStatus,
   SchoolClass,
   SchoolDatabase,
+  SchoolSite,
+  SiteId,
   Student,
   Subject,
   Teacher,
   TeacherHourLog,
+  TrainingUnit,
   UserAccount,
   UserRole,
 } from './src/types';
@@ -64,6 +73,9 @@ interface ActorContext {
   id: string;
   fullName: string;
   role: UserRole;
+  siteId?: SiteId | 'all';
+  allowedUnits?: TrainingUnit[];
+  poleTitle?: string;
 }
 
 function getActor(req: Request, db: SchoolDatabase): ActorContext | null {
@@ -79,7 +91,37 @@ function getActor(req: Request, db: SchoolDatabase): ActorContext | null {
 
   const user = db.users.find((u) => u.id === userId && u.active);
   if (!user) return null;
-  return { id: user.id, fullName: user.fullName, role: user.role };
+  const fallbackSite: SiteId | 'all' =
+    user.role === 'admin' || user.role === 'direction' ? 'all' : 'site-1';
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    role: user.role,
+    siteId: user.siteId || fallbackSite,
+    allowedUnits:
+      user.allowedUnits && user.allowedUnits.length > 0
+        ? user.allowedUnits
+        : [...ALL_TRAINING_UNITS],
+    poleTitle: user.poleTitle,
+  };
+}
+
+function resolveTargetSiteId(actor: ActorContext, requestedSiteId?: SiteId | string | null): SiteId | null {
+  const cleanReq =
+    requestedSiteId === 'site-1' || requestedSiteId === 'site-2' ? requestedSiteId : undefined;
+  if (actor.siteId && actor.siteId !== 'all') {
+    if (cleanReq && cleanReq !== actor.siteId) {
+      return null; // Caller tried to operate on another site
+    }
+    return actor.siteId;
+  }
+  return cleanReq || 'site-1';
+}
+
+function denyScope(res: Response) {
+  res.status(403).json({
+    error: 'Accès refusé : cette opération concerne un site ou une unité de formation hors de votre périmètre.',
+  });
 }
 
 function requireRole(allowed: UserRole[]) {
@@ -92,7 +134,7 @@ function requireRole(allowed: UserRole[]) {
     }
     if (actor.role === 'direction') {
       res.status(403).json({
-        error: 'Action refusée : le profil Direction générale est strictement en lecture seule.',
+        error: 'Action refusée : le profil Directeur Général est strictement en lecture seule.',
       });
       return;
     }
@@ -104,81 +146,6 @@ function requireRole(allowed: UserRole[]) {
     }
     (req as Request & { actor?: ActorContext }).actor = actor;
     next();
-  };
-}
-
-function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | null) {
-  const safeUsers = db.users.map(({ password: _p, ...rest }) => rest);
-  if (!actor) {
-    return null;
-  }
-
-  if (actor.role === 'parent') {
-    const myStudents = db.students.filter((s) => s.parentId === actor.id);
-    const myStudentIds = new Set(myStudents.map((s) => s.id));
-    const mySettledStudentIds = new Set(
-      myStudents
-        .filter((s) => computeStudentBalance(db, s).remaining <= 0)
-        .map((s) => s.id)
-    );
-    const myClassIds = new Set(myStudents.map((s) => s.classId).filter(Boolean));
-    return {
-      settings: db.settings,
-      users: [],
-      periods: db.periods,
-      feeGrid: db.feeGrid,
-      classes: db.classes.filter((c) => myClassIds.has(c.id)),
-      subjects: db.subjects,
-      parents: db.parents
-        .filter((p) => p.id === actor.id)
-        .map(({ accessCode: _c, ...rest }) => rest),
-      students: myStudents,
-      teachers: [],
-      hourlyRates: [],
-      teacherHourLogs: [],
-      teacherPayslips: [],
-      paymentNotifications: [],
-      payments: db.payments.filter((p) => myStudentIds.has(p.studentId)),
-      collectionReminders: [],
-      reenrollments: (db.reenrollments || []).filter((r) => myStudentIds.has(r.studentId)),
-      attendanceLogs: db.attendanceLogs.filter((a) => myStudentIds.has(a.studentId)),
-      grades: db.grades.filter(
-        (g) =>
-          mySettledStudentIds.has(g.studentId) &&
-          (!g.validationStatus || g.validationStatus === 'valide')
-      ),
-      bulletins: db.bulletins.filter(
-        (b) => mySettledStudentIds.has(b.studentId) && b.deliveryStatus !== 'a_editer'
-      ),
-      auditLogs: [],
-      archivedYears: [],
-      summary: computeDashboardSummary(db),
-    };
-  }
-
-  return {
-    settings: db.settings,
-    users: safeUsers,
-    periods: db.periods,
-    feeGrid: db.feeGrid,
-    classes: db.classes,
-    subjects: db.subjects,
-    parents: db.parents,
-    students: db.students,
-    teachers: db.teachers || [],
-    hourlyRates: db.hourlyRates || [],
-    teacherHourLogs: db.teacherHourLogs || [],
-    teacherPayslips: db.teacherPayslips || [],
-    paymentNotifications: db.paymentNotifications,
-    payments: db.payments,
-    collectionReminders: db.collectionReminders || [],
-    reenrollments: db.reenrollments || [],
-    attendanceLogs: db.attendanceLogs,
-    grades: db.grades,
-    bulletins: db.bulletins,
-    auditLogs: db.auditLogs,
-    archivedYears: db.archivedYears || [],
-    summary: computeDashboardSummary(db),
   };
 }
 
@@ -280,7 +247,7 @@ async function startServer() {
   });
 
   // --- SCOLARITE: PARENTS & STUDENTS ---
-  app.post('/api/parents', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/parents', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { fullName, phone, email, whatsappPhone, address, accessCode } =
@@ -307,7 +274,7 @@ async function startServer() {
     res.status(201).json({ parent });
   });
 
-  app.put('/api/parents/:id', requireRole(['scolarite', 'caisse', 'admin']), (req, res) => {
+  app.put('/api/parents/:id', requireRole(['scolarite', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.parents.findIndex((p) => p.id === req.params.id);
@@ -341,7 +308,7 @@ async function startServer() {
     res.json({ parent: db.parents[idx] });
   });
 
-  app.post('/api/students', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/students', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<Student> & {
@@ -357,6 +324,13 @@ async function startServer() {
 
     if (!body.firstName || !body.lastName || !body.cycle || !body.program) {
       res.status(400).json({ error: 'Champs obligatoires manquants (prénom, nom, cycle, programme).' });
+      return;
+    }
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const enrolledCls = body.classId ? db.classes.find((c) => c.id === body.classId) : undefined;
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId || enrolledCls?.siteId);
+    if (!targetSiteId || !isWithinActorScope(actor, targetSiteId, normalizedCycle)) {
+      denyScope(res);
       return;
     }
 
@@ -400,6 +374,7 @@ async function startServer() {
 
     const student: Student = {
       id: `stu-${Date.now()}`,
+      siteId: targetSiteId,
       cardId,
       cardStatus: 'active',
       replacedCardIds: [],
@@ -409,7 +384,7 @@ async function startServer() {
       birthPlace: (body.birthPlace || 'Pointe-Noire').trim(),
       gender: body.gender === 'F' ? 'F' : 'M',
       photoUrl: autoPhoto,
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       classId: body.classId || null,
       parentId,
@@ -422,12 +397,12 @@ async function startServer() {
 
     // RG-02 & RF-SCO-06: Automatic Caisse payment notification (resolved per class first)
     const fee = resolveFeeGridItem(db, student);
-    const enrolledCls = student.classId ? db.classes.find((c) => c.id === student.classId) : undefined;
     const expectedFirstTranche =
       fee?.installments?.[0]?.amount ?? (fee ? fee.registrationFee : 100000);
 
     const notification: PaymentNotification = {
       id: `notif-${Date.now()}`,
+      siteId: targetSiteId,
       studentId: student.id,
       studentName: `${student.firstName} ${student.lastName}`,
       cardId: student.cardId,
@@ -445,13 +420,14 @@ async function startServer() {
       'Inscription élève',
       'Élève',
       student.cardId,
-      `Inscription de ${student.firstName} ${student.lastName} (${student.cycle} · ${student.program}). Notification envoyée à la Caisse.`
+      `Inscription de ${student.firstName} ${student.lastName} (${student.cycle} · ${student.program}). Notification envoyée à la Caisse.`,
+      targetSiteId
     );
     saveDatabase(db);
     res.status(201).json({ student, notification });
   });
 
-  app.put('/api/students/:id', requireRole(['scolarite', 'secretariat', 'admin']), (req, res) => {
+  app.put('/api/students/:id', requireRole(['scolarite', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.students.findIndex((s) => s.id === req.params.id);
@@ -460,16 +436,27 @@ async function startServer() {
       return;
     }
     const existing = db.students[idx];
+    if (!isWithinActorScope(actor, existing.siteId || 'site-1', existing.cycle)) {
+      denyScope(res);
+      return;
+    }
     const updates = req.body as Partial<Student>;
+    const nextCycle = updates.cycle ? normalizeSchoolCycle(updates.cycle) : existing.cycle;
+    const nextSiteId = updates.siteId || existing.siteId || 'site-1';
+    if (!isWithinActorScope(actor, nextSiteId, nextCycle)) {
+      denyScope(res);
+      return;
+    }
     db.students[idx] = {
       ...existing,
+      siteId: nextSiteId,
       firstName: updates.firstName !== undefined ? updates.firstName.trim() : existing.firstName,
       lastName: updates.lastName !== undefined ? updates.lastName.trim().toUpperCase() : existing.lastName,
       birthDate: updates.birthDate ?? existing.birthDate,
       birthPlace: updates.birthPlace ?? existing.birthPlace,
       gender: updates.gender ?? existing.gender,
       photoUrl: updates.photoUrl !== undefined && updates.photoUrl !== '' ? updates.photoUrl : existing.photoUrl,
-      cycle: updates.cycle ?? existing.cycle,
+      cycle: nextCycle,
       program: updates.program ?? existing.program,
       classId: updates.classId !== undefined ? updates.classId : existing.classId,
       parentId: updates.parentId ?? existing.parentId,
@@ -481,19 +468,24 @@ async function startServer() {
       'Modification dossier élève',
       'Élève',
       existing.cardId,
-      `Mise à jour du dossier de ${db.students[idx].firstName} ${db.students[idx].lastName}.`
+      `Mise à jour du dossier de ${db.students[idx].firstName} ${db.students[idx].lastName}.`,
+      nextSiteId
     );
     saveDatabase(db);
     res.json({ student: db.students[idx] });
   });
 
   // RF-SCO-03: Re-enrollment without re-entering data + academic promotion & prior balance guard
-  app.post('/api/students/:id/reinscrire', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/students/:id/reinscrire', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const student = db.students.find((s) => s.id === req.params.id);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const {
@@ -616,7 +608,7 @@ async function startServer() {
     res.json({ student, notification, reenrollment });
   });
 
-  app.post('/api/students/reinscrire-batch', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/students/reinscrire-batch', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { entries, nextAcademicYear, skipUnpaid, notes } = req.body as {
@@ -650,6 +642,7 @@ async function startServer() {
     entries.forEach((entry, idx) => {
       const student = db.students.find((s) => s.id === entry.studentId);
       if (!student) return;
+      if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) return;
 
       const balance = computeStudentBalance(db, student);
       if (skipUnpaid && balance.remaining > 0) {
@@ -743,12 +736,16 @@ async function startServer() {
   });
 
   // RG-01: Deactivate lost card and issue replacement ID while keeping history
-  app.post('/api/students/:id/replace-card', requireRole(['scolarite', 'secretariat', 'admin']), (req, res) => {
+  app.post('/api/students/:id/replace-card', requireRole(['scolarite', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const student = db.students.find((s) => s.id === req.params.id);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const { reason } = req.body as { reason?: string };
@@ -765,18 +762,23 @@ async function startServer() {
       'Remplacement carte scolaire',
       'Carte',
       newCardId,
-      `Ancienne carte ${oldCardId} désactivée (${reason || 'perte'}). Nouvelle carte ${newCardId} attribuée à ${student.firstName} ${student.lastName}.`
+      `Ancienne carte ${oldCardId} désactivée (${reason || 'perte'}). Nouvelle carte ${newCardId} attribuée à ${student.firstName} ${student.lastName}.`,
+      student.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ student, oldCardId, newCardId });
   });
 
-  app.post('/api/students/:id/card-status', requireRole(['scolarite', 'surveillant', 'admin']), (req, res) => {
+  app.post('/api/students/:id/card-status', requireRole(['scolarite', 'surveillant', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const student = db.students.find((s) => s.id === req.params.id);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const { cardStatus } = req.body as { cardStatus: Student['cardStatus'] };
@@ -787,14 +789,15 @@ async function startServer() {
       'Statut carte scolaire',
       'Carte',
       student.cardId,
-      `Statut de la carte ${student.cardId} passé à "${cardStatus}".`
+      `Statut de la carte ${student.cardId} passé à "${cardStatus}".`,
+      student.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ student });
   });
 
   // Fee Grid configuration (Class-level & Cycle fallback: Update, Create, Bulk Update, Delete)
-  app.put('/api/fee-grid/:id', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.put('/api/fee-grid/:id', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.feeGrid.findIndex((f) => f.id === req.params.id);
@@ -803,12 +806,17 @@ async function startServer() {
       return;
     }
     const existing = db.feeGrid[idx];
+    if (!isWithinActorScope(actor, existing.siteId || 'site-1', existing.cycle)) {
+      denyScope(res);
+      return;
+    }
     const body = req.body as Partial<FeeGridItem>;
 
     const nextClassId = body.classId !== undefined ? body.classId || null : existing.classId || null;
     let nextClassName = existing.className;
-    let nextCycle = body.cycle || existing.cycle;
+    let nextCycle = body.cycle ? normalizeSchoolCycle(body.cycle) : existing.cycle;
     let nextProgram = body.program || existing.program;
+    let nextSiteId = body.siteId || existing.siteId || 'site-1';
 
     if (nextClassId) {
       const cls = db.classes.find((c) => c.id === nextClassId);
@@ -825,15 +833,21 @@ async function startServer() {
       nextClassName = cls.name;
       nextCycle = cls.cycle;
       nextProgram = cls.program;
+      nextSiteId = cls.siteId || nextSiteId;
     } else {
       nextClassName = undefined;
       if (
         db.feeGrid.some(
-          (f, i) => i !== idx && !f.classId && f.cycle === nextCycle && f.program === nextProgram
+          (f, i) =>
+            i !== idx &&
+            !f.classId &&
+            (f.siteId || 'site-1') === nextSiteId &&
+            f.cycle === nextCycle &&
+            f.program === nextProgram
         )
       ) {
         res.status(400).json({
-          error: `Un barème par défaut existe déjà pour ${nextCycle} (${nextProgram}).`,
+          error: `Un barème par défaut existe déjà pour ${nextCycle} (${nextProgram}) sur ce site.`,
         });
         return;
       }
@@ -859,6 +873,7 @@ async function startServer() {
     const now = new Date().toISOString();
     db.feeGrid[idx] = {
       ...existing,
+      siteId: nextSiteId,
       classId: nextClassId,
       className: nextClassName,
       cycle: nextCycle,
@@ -885,15 +900,16 @@ async function startServer() {
     res.json({ feeGridItem: db.feeGrid[idx] });
   });
 
-  app.post('/api/fee-grid', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/fee-grid', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<FeeGridItem>;
 
     const classId = body.classId || null;
     let className: string | undefined;
-    let cycle = body.cycle;
+    let cycle = body.cycle ? normalizeSchoolCycle(body.cycle) : undefined;
     let program = body.program;
+    let targetSiteId = resolveTargetSiteId(actor, body.siteId);
 
     if (classId) {
       const cls = db.classes.find((c) => c.id === classId);
@@ -910,17 +926,27 @@ async function startServer() {
       className = cls.name;
       cycle = cls.cycle;
       program = cls.program;
+      targetSiteId = cls.siteId || targetSiteId || 'site-1';
     } else {
       if (!cycle || !program) {
         res.status(400).json({ error: 'La classe ou le couple cycle/programme est requis.' });
         return;
       }
-      if (db.feeGrid.some((f) => !f.classId && f.cycle === cycle && f.program === program)) {
+      if (
+        db.feeGrid.some(
+          (f) => !f.classId && (f.siteId || 'site-1') === (targetSiteId || 'site-1') && f.cycle === cycle && f.program === program
+        )
+      ) {
         res.status(400).json({
-          error: `Un barème par défaut existe déjà pour ${cycle} (${program}).`,
+          error: `Un barème par défaut existe déjà pour ${cycle} (${program}) sur ce site.`,
         });
         return;
       }
+    }
+
+    if (!targetSiteId || !isWithinActorScope(actor, targetSiteId, cycle)) {
+      denyScope(res);
+      return;
     }
 
     const registrationFee = Math.max(0, Math.round(Number(body.registrationFee || 0)));
@@ -937,6 +963,7 @@ async function startServer() {
     const now = new Date().toISOString();
     const created: FeeGridItem = {
       id: classId ? `fee-${classId}` : `fee-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      siteId: targetSiteId,
       classId,
       className,
       cycle: cycle!,
@@ -960,13 +987,14 @@ async function startServer() {
       'Création formule tarifaire',
       'Tarifs',
       created.id,
-      `Nouveau tarif ${scopeLabel} : Total ${(created.registrationFee + created.annualTuition).toLocaleString('fr-FR')} FCFA.`
+      `Nouveau tarif ${scopeLabel} : Total ${(created.registrationFee + created.annualTuition).toLocaleString('fr-FR')} FCFA.`,
+      targetSiteId
     );
     saveDatabase(db);
     res.status(201).json({ feeGridItem: created });
   });
 
-  app.post('/api/fee-grid/bulk-update', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/fee-grid/bulk-update', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as {
@@ -998,6 +1026,7 @@ async function startServer() {
       for (const patch of items) {
         const idx = db.feeGrid.findIndex((f) => f.id === patch.id);
         if (idx < 0) continue;
+        if (!isWithinActorScope(actor, db.feeGrid[idx].siteId || 'site-1', db.feeGrid[idx].cycle)) continue;
         const reg = Math.max(0, Math.round(Number(patch.registrationFee ?? db.feeGrid[idx].registrationFee)));
         const tui = Math.max(0, Math.round(Number(patch.annualTuition ?? db.feeGrid[idx].annualTuition)));
         const nextInst =
@@ -1042,6 +1071,7 @@ async function startServer() {
 
     db.feeGrid = db.feeGrid.map((fee) => {
       if (targetSet && !targetSet.has(fee.id)) return fee;
+      if (!isWithinActorScope(actor, fee.siteId || 'site-1', fee.cycle)) return fee;
       const adjusted = computeAdjustedFeeItem(fee, {
         adjustType,
         registrationDelta,
@@ -1075,12 +1105,16 @@ async function startServer() {
     res.json({ updatedCount, feeGrid: db.feeGrid });
   });
 
-  app.delete('/api/fee-grid/:id', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.delete('/api/fee-grid/:id', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.feeGrid.findIndex((f) => f.id === req.params.id);
     if (idx < 0) {
       res.status(404).json({ error: 'Grille tarifaire introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, db.feeGrid[idx].siteId || 'site-1', db.feeGrid[idx].cycle)) {
+      denyScope(res);
       return;
     }
     if (db.feeGrid.length <= 1) {
@@ -1118,7 +1152,7 @@ async function startServer() {
   });
 
   // --- CAISSE: PAYMENTS & RECEIPTS ---
-  app.post('/api/payments', requireRole(['caisse', 'scolarite', 'admin']), (req, res) => {
+  app.post('/api/payments', requireRole(['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentId, amountPaid, method, trancheLabel, notes, notificationId } = req.body as {
@@ -1134,6 +1168,10 @@ async function startServer() {
       res.status(404).json({ error: 'Élève introuvable.' });
       return;
     }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
+      return;
+    }
     if (!amountPaid || amountPaid <= 0) {
       res.status(400).json({ error: 'Le montant encaissé doit être supérieur à 0 FCFA.' });
       return;
@@ -1143,6 +1181,7 @@ async function startServer() {
     const receiptNumber = `REC-2026-${String(db.counters.receiptSeq).padStart(4, '0')}`;
     const payment: Payment = {
       id: `pay-${Date.now()}`,
+      siteId: student.siteId || 'site-1',
       receiptNumber,
       studentId: student.id,
       amountPaid: Number(amountPaid),
@@ -1171,14 +1210,15 @@ async function startServer() {
       'Encaissement scolarité',
       'Reçu',
       receiptNumber,
-      `${amountPaid} FCFA encaissés pour ${student.firstName} ${student.lastName} (${student.cardId}). Solde restant : ${bal.remaining} FCFA.`
+      `${amountPaid} FCFA encaissés pour ${student.firstName} ${student.lastName} (${student.cardId}). Solde restant : ${bal.remaining} FCFA.`,
+      student.siteId || 'site-1'
     );
     saveDatabase(db);
     res.status(201).json({ payment, balance: bal });
   });
 
   // --- RECOUVREMENT: RELANCES, WHATSAPP / EMAIL & MORATOIRES ---
-  app.post('/api/recouvrement/reminders', requireRole(['caisse', 'scolarite', 'admin']), (req, res) => {
+  app.post('/api/recouvrement/reminders', requireRole(['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentId, channel, status, promisedDate, notes } = req.body as {
@@ -1192,6 +1232,10 @@ async function startServer() {
     const student = db.students.find((s) => s.id === studentId);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const cleanNotes = (notes || '').trim();
@@ -1294,7 +1338,7 @@ async function startServer() {
     res.status(201).json({ reminder });
   });
 
-  app.post('/api/recouvrement/send-message', requireRole(['caisse', 'scolarite', 'admin']), (req, res) => {
+  app.post('/api/recouvrement/send-message', requireRole(['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentId, channel, customMessage, status } = req.body as {
@@ -1307,6 +1351,10 @@ async function startServer() {
     const student = db.students.find((s) => s.id === studentId);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
 
@@ -1409,7 +1457,8 @@ async function startServer() {
       step >= 2 ? `Relance WhatsApp/Email (J+${delayDays})` : 'Envoi avis retard WhatsApp/Email',
       'Recouvrement',
       student.cardId,
-      `${student.firstName} ${student.lastName} · Canaux : ${targets.map((t) => `${t.channel} (${t.contact})`).join(' + ')} · Prochaine relance : ${nextFollowUpAt.slice(0, 10)}.`
+      `${student.firstName} ${student.lastName} · Canaux : ${targets.map((t) => `${t.channel} (${t.contact})`).join(' + ')} · Prochaine relance : ${nextFollowUpAt.slice(0, 10)}.`,
+      student.siteId || 'site-1'
     );
     saveDatabase(db);
 
@@ -1438,11 +1487,19 @@ async function startServer() {
     res.status(201).json({ reminders: created, whatsappUrl, mailtoUrl });
   });
 
-  app.post('/api/recouvrement/run-auto', requireRole(['caisse', 'scolarite', 'admin']), (req, res) => {
+  app.post('/api/recouvrement/run-auto', requireRole(['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentIds } = (req.body || {}) as { studentIds?: string[] };
-    const result = runAutomaticOverdueNotifications(db, actor, { studentIds });
+    const scopedStudentIds = Array.isArray(studentIds) && studentIds.length > 0
+      ? studentIds.filter((id) => {
+          const s = db.students.find((stu) => stu.id === id);
+          return s ? isWithinActorScope(actor, s.siteId || 'site-1', s.cycle) : false;
+        })
+      : db.students
+          .filter((s) => isWithinActorScope(actor, s.siteId || 'site-1', s.cycle))
+          .map((s) => s.id);
+    const result = runAutomaticOverdueNotifications(db, actor, { studentIds: scopedStudentIds });
     saveDatabase(db);
 
     if (process.env.COLLECTION_WEBHOOK_URL && result.reminders.length > 0) {
@@ -1465,7 +1522,7 @@ async function startServer() {
     res.json(result);
   });
 
-  app.put('/api/recouvrement/automation-settings', requireRole(['caisse', 'scolarite', 'admin']), (req, res) => {
+  app.put('/api/recouvrement/automation-settings', requireRole(['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<CollectionAutomationSettings>;
@@ -1514,7 +1571,7 @@ async function startServer() {
   });
 
   // --- SECRETARIAT ACADEMIQUE: CLASSES, SUBJECTS, PERIODS, GRADES, BULLETINS ---
-  app.post('/api/classes', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.post('/api/classes', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<SchoolClass> & {
@@ -1525,10 +1582,17 @@ async function startServer() {
       res.status(400).json({ error: 'Nom, cycle et programme requis.' });
       return;
     }
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    if (!targetSiteId || !isWithinActorScope(actor, targetSiteId, normalizedCycle)) {
+      denyScope(res);
+      return;
+    }
     const cls: SchoolClass = {
       id: `cls-${Date.now()}`,
+      siteId: targetSiteId,
       name: body.name.trim(),
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       room: (body.room || 'Salle à affecter').trim(),
       capacity: Number(body.capacity) || 30,
@@ -1537,7 +1601,7 @@ async function startServer() {
     db.classes.push(cls);
 
     // Auto-provision class tariff in feeGrid so every class has its own tariff
-    const baseFee = resolveFeeGridItem(db, { cycle: cls.cycle, program: cls.program });
+    const baseFee = resolveFeeGridItem(db, { siteId: targetSiteId, cycle: cls.cycle, program: cls.program });
     const regFee =
       body.registrationFee !== undefined && Number(body.registrationFee) >= 0
         ? Math.round(Number(body.registrationFee))
@@ -1548,6 +1612,7 @@ async function startServer() {
         : baseFee?.annualTuition ?? 270000;
     const classFee: FeeGridItem = {
       id: `fee-${cls.id}`,
+      siteId: targetSiteId,
       classId: cls.id,
       className: cls.name,
       cycle: cls.cycle,
@@ -1566,13 +1631,14 @@ async function startServer() {
       'Création classe',
       'Classe',
       cls.id,
-      `${cls.name} (${cls.cycle} · ${cls.program}) — Tarif classe : ${(regFee + annualTuition).toLocaleString('fr-FR')} FCFA`
+      `${cls.name} (${cls.cycle} · ${cls.program}) — Tarif classe : ${(regFee + annualTuition).toLocaleString('fr-FR')} FCFA`,
+      targetSiteId
     );
     saveDatabase(db);
     res.status(201).json({ schoolClass: cls, feeGridItem: classFee });
   });
 
-  app.post('/api/subjects', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.post('/api/subjects', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<Subject>;
@@ -1580,11 +1646,18 @@ async function startServer() {
       res.status(400).json({ error: 'Matière, cycle, programme et coefficient requis.' });
       return;
     }
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    if (!targetSiteId || !isWithinActorScope(actor, targetSiteId, normalizedCycle)) {
+      denyScope(res);
+      return;
+    }
     const subject: Subject = {
       id: `sub-${Date.now()}`,
+      siteId: targetSiteId,
       code: (body.code || body.name.slice(0, 3)).toUpperCase(),
       name: body.name.trim(),
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       coefficient: Number(body.coefficient),
       teacherName: (body.teacherName || 'À désigner').trim(),
@@ -1596,13 +1669,14 @@ async function startServer() {
       'Ajout matière',
       'Matière',
       subject.code,
-      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle}`
+      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle}`,
+      targetSiteId
     );
     saveDatabase(db);
     res.status(201).json({ subject });
   });
 
-  app.put('/api/subjects/:id', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.put('/api/subjects/:id', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const subject = db.subjects.find((s) => s.id === req.params.id);
@@ -1610,11 +1684,21 @@ async function startServer() {
       res.status(404).json({ error: 'Matière introuvable.' });
       return;
     }
+    const subjectSite = subject.siteId || 'site-1';
+    if (!isWithinActorScope(actor, subjectSite, subject.cycle)) {
+      denyScope(res);
+      return;
+    }
     const body = req.body as Partial<Subject>;
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const coeff = Number(body.coefficient);
+    const nextCycle = body.cycle ? normalizeSchoolCycle(body.cycle) : subject.cycle;
     if (!name || !body.cycle || !body.program || !Number.isFinite(coeff) || coeff < 1 || coeff > 20) {
       res.status(400).json({ error: 'Intitulé, cycle, programme et coefficient (1 à 20) valides requis.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, subjectSite, nextCycle)) {
+      denyScope(res);
       return;
     }
     const prevCycle = subject.cycle;
@@ -1622,14 +1706,15 @@ async function startServer() {
     const codeRaw = typeof body.code === 'string' && body.code.trim() ? body.code.trim() : name.slice(0, 3);
     subject.code = codeRaw.toUpperCase();
     subject.name = name;
-    subject.cycle = body.cycle;
+    subject.cycle = nextCycle;
     subject.program = body.program;
     subject.coefficient = coeff;
     subject.teacherName = (typeof body.teacherName === 'string' && body.teacherName.trim() ? body.teacherName : 'À désigner').trim();
 
     for (const period of db.periods) {
-      if (period.status !== 'ouvert') continue;
+      if (period.status !== 'ouvert' || (period.siteId || 'site-1') !== subjectSite) continue;
       for (const cls of db.classes) {
+        if ((cls.siteId || 'site-1') !== subjectSite) continue;
         if (
           (cls.cycle === prevCycle && cls.program === prevProgram) ||
           (cls.cycle === subject.cycle && cls.program === subject.program)
@@ -1645,13 +1730,14 @@ async function startServer() {
       'Modification matière',
       'Matière',
       subject.code,
-      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle} (${subject.program})`
+      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle} (${subject.program})`,
+      subjectSite
     );
     saveDatabase(db);
     res.json({ subject });
   });
 
-  app.delete('/api/subjects/:id', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.delete('/api/subjects/:id', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.subjects.findIndex((s) => s.id === req.params.id);
@@ -1660,6 +1746,11 @@ async function startServer() {
       return;
     }
     const subject = db.subjects[idx];
+    const subjectSite = subject.siteId || 'site-1';
+    if (!isWithinActorScope(actor, subjectSite, subject.cycle)) {
+      denyScope(res);
+      return;
+    }
     if (db.grades.some((g) => g.subjectId === subject.id)) {
       res.status(400).json({
         error: 'Suppression impossible : des notes sont déjà enregistrées pour cette matière.',
@@ -1673,13 +1764,14 @@ async function startServer() {
       'Suppression matière',
       'Matière',
       subject.code,
-      `${subject.name} (${subject.cycle} · ${subject.program}) supprimée.`
+      `${subject.name} (${subject.cycle} · ${subject.program}) supprimée.`,
+      subjectSite
     );
     saveDatabase(db);
     res.json({ ok: true });
   });
 
-  app.post('/api/periods/:id/toggle-lock', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.post('/api/periods/:id/toggle-lock', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const period = db.periods.find((p) => p.id === req.params.id);
@@ -1687,12 +1779,19 @@ async function startServer() {
       res.status(404).json({ error: 'Période introuvable.' });
       return;
     }
+    const periodSite = period.siteId || 'site-1';
+    if (!isWithinActorScope(actor, periodSite, null)) {
+      denyScope(res);
+      return;
+    }
     period.status = period.status === 'ouvert' ? 'verrouille' : 'ouvert';
     if (period.status === 'verrouille') {
       period.validatedAt = new Date().toISOString();
       period.validatedBy = actor.fullName;
       for (const cls of db.classes) {
-        recalculateClassBulletins(db, cls.id, period.id);
+        if ((cls.siteId || 'site-1') === periodSite) {
+          recalculateClassBulletins(db, cls.id, period.id);
+        }
       }
     }
     addAuditLog(
@@ -1701,13 +1800,14 @@ async function startServer() {
       period.status === 'verrouille' ? 'Verrouillage période' : 'Déverrouillage période',
       'Période',
       period.id,
-      `${period.label} passé au statut "${period.status}".`
+      `${period.label} passé au statut "${period.status}".`,
+      periodSite
     );
     saveDatabase(db);
     res.json({ period });
   });
 
-  app.post('/api/grades', requireRole(['enseignant', 'secretariat', 'admin']), (req, res) => {
+  app.post('/api/grades', requireRole(['enseignant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentId, subjectId, periodId, values, teacherAppreciation, overrideReason } = req.body as {
@@ -1722,6 +1822,10 @@ async function startServer() {
     const student = db.students.find((s) => s.id === studentId);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const subject = db.subjects.find((sub) => sub.id === subjectId);
@@ -1812,7 +1916,7 @@ async function startServer() {
     res.json({ grade: record });
   });
 
-  app.post('/api/grades/batch', requireRole(['enseignant', 'secretariat', 'admin']), (req, res) => {
+  app.post('/api/grades/batch', requireRole(['enseignant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { periodId, entries, overrideReason } = req.body as {
@@ -1848,6 +1952,11 @@ async function startServer() {
     }> = [];
 
     for (const item of entries) {
+      const stuCheck = db.students.find((s) => s.id === item.studentId);
+      if (stuCheck && !isWithinActorScope(actor, stuCheck.siteId || 'site-1', stuCheck.cycle)) {
+        denyScope(res);
+        return;
+      }
       const cleanValues = (item.values || []).map(Number).filter((v) => !Number.isNaN(v));
       if (cleanValues.length === 0) continue;
 
@@ -1958,7 +2067,7 @@ async function startServer() {
     res.json({ savedCount: savedGrades.length, grades: savedGrades });
   });
 
-  app.post('/api/grades/validate-batch', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/grades/validate-batch', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { gradeIds, decision, reason } = req.body as {
@@ -1990,13 +2099,14 @@ async function startServer() {
 
     for (const grade of db.grades) {
       if (!idSet.has(grade.id)) continue;
+      const stu = db.students.find((s) => s.id === grade.studentId);
+      if (stu && !isWithinActorScope(actor, stu.siteId || 'site-1', stu.cycle)) continue;
       grade.validationStatus = decision;
       grade.validatedAt = now;
       grade.validatedBy = actor.fullName;
       grade.rejectionReason = decision === 'rejete' ? cleanReason : null;
       updatedGrades.push(grade);
 
-      const stu = db.students.find((s) => s.id === grade.studentId);
       if (stu?.classId) {
         impactedPairs.add(`${stu.classId}::${grade.periodId}`);
       }
@@ -2025,12 +2135,17 @@ async function startServer() {
     res.json({ updatedCount: updatedGrades.length, grades: updatedGrades });
   });
 
-  app.post('/api/grades/:id/validate', requireRole(['scolarite', 'admin']), (req, res) => {
+  app.post('/api/grades/:id/validate', requireRole(['scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const grade = db.grades.find((g) => g.id === req.params.id);
     if (!grade) {
       res.status(404).json({ error: 'Note introuvable.' });
+      return;
+    }
+    const stuScope = db.students.find((s) => s.id === grade.studentId);
+    if (stuScope && !isWithinActorScope(actor, stuScope.siteId || 'site-1', stuScope.cycle)) {
+      denyScope(res);
       return;
     }
 
@@ -2078,7 +2193,7 @@ async function startServer() {
     res.json({ grade });
   });
 
-  app.delete('/api/grades/:id', requireRole(['enseignant', 'secretariat', 'scolarite', 'admin']), (req, res) => {
+  app.delete('/api/grades/:id', requireRole(['enseignant', 'secretariat', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.grades.findIndex((g) => g.id === req.params.id);
@@ -2105,6 +2220,10 @@ async function startServer() {
     }
 
     const stu = db.students.find((s) => s.id === existing.studentId);
+    if (stu && !isWithinActorScope(actor, stu.siteId || 'site-1', stu.cycle)) {
+      denyScope(res);
+      return;
+    }
     const sub = db.subjects.find((s) => s.id === existing.subjectId);
     db.grades.splice(idx, 1);
 
@@ -2125,10 +2244,15 @@ async function startServer() {
     res.json({ deletedId: existing.id });
   });
 
-  app.post('/api/bulletins/recalculate', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.post('/api/bulletins/recalculate', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { classId, periodId } = req.body as { classId: string; periodId: string };
+    const cls = db.classes.find((c) => c.id === classId);
+    if (cls && !isWithinActorScope(actor, cls.siteId || 'site-1', cls.cycle)) {
+      denyScope(res);
+      return;
+    }
     const bulletins = recalculateClassBulletins(db, classId, periodId);
     addAuditLog(
       db,
@@ -2136,18 +2260,24 @@ async function startServer() {
       'Calcul des bulletins',
       'Classe',
       classId,
-      `Recalcul des moyennes, rangs et mentions pour la période ${periodId} (${bulletins.length} bulletins).`
+      `Recalcul des moyennes, rangs et mentions pour la période ${periodId} (${bulletins.length} bulletins).`,
+      cls?.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ bulletins });
   });
 
-  app.post('/api/bulletins/:id/delivery', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.post('/api/bulletins/:id/delivery', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const bulletin = db.bulletins.find((b) => b.id === req.params.id);
     if (!bulletin) {
       res.status(404).json({ error: 'Bulletin introuvable.' });
+      return;
+    }
+    const stuCheck = db.students.find((s) => s.id === bulletin.studentId);
+    if (stuCheck && !isWithinActorScope(actor, stuCheck.siteId || 'site-1', stuCheck.cycle)) {
+      denyScope(res);
       return;
     }
     const { deliveryStatus, receivedBy, appreciation } = req.body as {
@@ -2195,7 +2325,7 @@ async function startServer() {
   });
 
   // --- SURVEILLANCE & GUERITE: POINTAGE + OFFLINE SYNC ---
-  app.post('/api/pointages/scan', requireRole(['surveillant', 'secretariat', 'admin']), (req, res) => {
+  app.post('/api/pointages/scan', requireRole(['surveillant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { cardId, manualType, status, reason } = req.body as {
@@ -2214,6 +2344,10 @@ async function startServer() {
         code: 'CARTE_INCONNUE',
         error: `Carte inconnue (${normalized}). Aucun élève enregistré avec cet identifiant.`,
       });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     if (student.cardStatus !== 'active' || student.replacedCardIds.includes(normalized)) {
@@ -2264,14 +2398,15 @@ async function startServer() {
         'Correction manuelle pointage',
         'Pointage',
         entry.id,
-        `Sens forcé à "${finalType}" pour ${student.firstName} ${student.lastName}. Motif : ${reason || 'non précisé'}`
+        `Sens forcé à "${finalType}" pour ${student.firstName} ${student.lastName}. Motif : ${reason || 'non précisé'}`,
+        student.siteId || 'site-1'
       );
     }
     saveDatabase(db);
     res.status(201).json({ log: entry, student });
   });
 
-  app.post('/api/pointages/absence', requireRole(['surveillant', 'secretariat', 'admin']), (req, res) => {
+  app.post('/api/pointages/absence', requireRole(['surveillant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { studentId, status, reason, dateStr } = req.body as {
@@ -2283,6 +2418,10 @@ async function startServer() {
     const student = db.students.find((s) => s.id === studentId);
     if (!student) {
       res.status(404).json({ error: 'Élève introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) {
+      denyScope(res);
       return;
     }
     const now = new Date();
@@ -2311,13 +2450,14 @@ async function startServer() {
       `Signalement ${status}`,
       'Pointage',
       entry.id,
-      `${student.firstName} ${student.lastName} (${targetDate}) : ${reason}`
+      `${student.firstName} ${student.lastName} (${targetDate}) : ${reason}`,
+      student.siteId || 'site-1'
     );
     saveDatabase(db);
     res.status(201).json({ log: entry });
   });
 
-  app.post('/api/pointages/sync', requireRole(['surveillant', 'admin']), (req, res) => {
+  app.post('/api/pointages/sync', requireRole(['surveillant', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { queuedLogs } = req.body as {
@@ -2341,7 +2481,7 @@ async function startServer() {
       const stu = db.students.find(
         (s) => s.cardId.toUpperCase() === q.cardId.trim().toUpperCase()
       );
-      if (!stu || stu.cardStatus !== 'active') continue;
+      if (!stu || stu.cardStatus !== 'active' || !isWithinActorScope(actor, stu.siteId || 'site-1', stu.cycle)) continue;
       db.attendanceLogs.push({
         id: `att-sync-${Date.now()}-${syncedCount}`,
         studentId: stu.id,
@@ -2391,7 +2531,8 @@ async function startServer() {
   app.post('/api/admin/users', requireRole(['admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
-    const { username, fullName, role, password } = req.body as Partial<UserAccount>;
+    const { username, fullName, role, password, siteId, allowedUnits, poleTitle } =
+      req.body as Partial<UserAccount>;
     if (!username || !fullName || !role || !password) {
       res.status(400).json({ error: 'Tous les champs sont obligatoires.' });
       return;
@@ -2400,20 +2541,117 @@ async function startServer() {
       res.status(409).json({ error: 'Cet identifiant existe déjà.' });
       return;
     }
+    const resolvedSite: SiteId | 'all' =
+      role === 'admin' || role === 'direction'
+        ? siteId || 'all'
+        : siteId === 'site-2'
+          ? 'site-2'
+          : 'site-1';
+    const resolvedUnits: TrainingUnit[] =
+      Array.isArray(allowedUnits) && allowedUnits.length > 0
+        ? allowedUnits
+        : [...ALL_TRAINING_UNITS];
     const newUser: UserAccount = {
       id: `usr-${Date.now()}`,
       username: username.trim().toLowerCase(),
       fullName: fullName.trim(),
       role,
+      siteId: resolvedSite,
+      allowedUnits: resolvedUnits,
+      poleTitle: (poleTitle || '').trim() || undefined,
       password,
       active: true,
       lastLogin: null,
     };
     db.users.push(newUser);
-    addAuditLog(db, actor, 'Création compte utilisateur', 'Utilisateur', newUser.username, `${newUser.fullName} (${newUser.role})`);
+    addAuditLog(
+      db,
+      actor,
+      'Création compte utilisateur',
+      'Utilisateur',
+      newUser.username,
+      `${newUser.fullName} (${newUser.role}) · Site: ${resolvedSite} · Unités: ${resolvedUnits.join(', ')}`
+    );
     saveDatabase(db);
     const { password: _p, ...safeUser } = newUser;
     res.status(201).json({ user: safeUser });
+  });
+
+  app.put('/api/admin/users/:id', requireRole(['admin']), (req, res) => {
+    const db = loadDatabase();
+    const actor = getActor(req, db)!;
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Utilisateur introuvable.' });
+      return;
+    }
+    const { fullName, role, siteId, allowedUnits, poleTitle } = req.body as Partial<UserAccount>;
+    if (target.id === actor.id && role && role !== 'admin') {
+      res.status(400).json({ error: 'Impossible de retirer votre propre rôle Administrateur.' });
+      return;
+    }
+    if (fullName?.trim()) target.fullName = fullName.trim();
+    if (role) target.role = role;
+    if (siteId) {
+      target.siteId =
+        target.role === 'admin' || target.role === 'direction'
+          ? siteId
+          : siteId === 'site-2'
+            ? 'site-2'
+            : 'site-1';
+    }
+    if (Array.isArray(allowedUnits) && allowedUnits.length > 0) {
+      target.allowedUnits = allowedUnits;
+    }
+    if (poleTitle !== undefined) {
+      target.poleTitle = poleTitle.trim() || undefined;
+    }
+    addAuditLog(
+      db,
+      actor,
+      'Mise à jour périmètre compte',
+      'Utilisateur',
+      target.username,
+      `${target.fullName} (${target.role}) · Site: ${target.siteId} · Unités: ${(target.allowedUnits || []).join(', ')}`
+    );
+    saveDatabase(db);
+    const { password: _p, ...safeUser } = target;
+    res.json({ user: safeUser });
+  });
+
+  app.put('/api/admin/sites/:id', requireRole(['admin']), (req, res) => {
+    const db = loadDatabase();
+    const actor = getActor(req, db)!;
+    if (!Array.isArray(db.sites) || db.sites.length === 0) {
+      db.sites = getDefaultSites();
+    }
+    const site = db.sites.find((s) => s.id === req.params.id);
+    if (!site) {
+      res.status(404).json({ error: 'Site introuvable.' });
+      return;
+    }
+    const updates = req.body as Partial<SchoolSite>;
+    if (updates.name?.trim()) site.name = updates.name.trim();
+    if (updates.code?.trim()) site.code = updates.code.trim().toUpperCase();
+    if (updates.shortName?.trim()) site.shortName = updates.shortName.trim();
+    if (updates.address !== undefined) site.address = updates.address.trim();
+    if (updates.city !== undefined) site.city = updates.city.trim();
+    if (updates.phone !== undefined) site.phone = updates.phone.trim();
+    if (updates.directorGeneralNote !== undefined) {
+      site.directorGeneralNote = updates.directorGeneralNote.trim();
+    }
+    if (updates.active !== undefined) site.active = Boolean(updates.active);
+
+    addAuditLog(
+      db,
+      actor,
+      'Configuration site établissement',
+      'Site',
+      site.id,
+      `${site.name} (${site.address}, ${site.city})`
+    );
+    saveDatabase(db);
+    res.json({ site });
   });
 
   app.post('/api/admin/users/:id/toggle', requireRole(['admin']), (req, res) => {
@@ -2543,7 +2781,7 @@ async function startServer() {
 
   app.post(
     '/api/admin/archives/import-excel',
-    requireRole(['admin', 'secretariat', 'caisse', 'scolarite']),
+    requireRole(['admin', 'secretariat', 'caisse', 'scolarite', 'gestionnaire', 'directeur_unite']),
     (req, res) => {
       const db = loadDatabase();
       const actor = getActor(req, db)!;
@@ -2754,7 +2992,7 @@ async function startServer() {
 
   app.post(
     '/api/admin/archives/manual',
-    requireRole(['admin', 'secretariat', 'caisse', 'scolarite']),
+    requireRole(['admin', 'secretariat', 'caisse', 'scolarite', 'gestionnaire', 'directeur_unite']),
     (req, res) => {
       const db = loadDatabase();
       const actor = getActor(req, db)!;
@@ -2952,7 +3190,7 @@ async function startServer() {
   });
 
   // --- CORPS ENSEIGNANTS: DONNEES, TAUX HORAIRES & BULLETINS DE PAYE ---
-  app.post('/api/teachers', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.post('/api/teachers', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as Partial<Teacher>;
@@ -2960,10 +3198,20 @@ async function startServer() {
       res.status(400).json({ error: 'Prénom, nom et spécialité sont obligatoires.' });
       return;
     }
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    const cycles: Teacher['cycles'] =
+      Array.isArray(body.cycles) && body.cycles.length > 0
+        ? body.cycles.map((c) => normalizeSchoolCycle(c))
+        : ['Collège'];
+    if (!targetSiteId || !cycles.some((c) => isWithinActorScope(actor, targetSiteId, c))) {
+      denyScope(res);
+      return;
+    }
     db.counters.teacherSeq = (db.counters.teacherSeq || db.teachers.length) + 1;
     const matricule = `ENS-26-${String(db.counters.teacherSeq).padStart(3, '0')}`;
     const teacher: Teacher = {
       id: `tch-${Date.now()}`,
+      siteId: targetSiteId,
       matricule,
       firstName: body.firstName.trim(),
       lastName: body.lastName.trim().toUpperCase(),
@@ -2974,7 +3222,7 @@ async function startServer() {
       photoUrl: body.photoUrl || '',
       specialty: body.specialty.trim(),
       diploma: (body.diploma || 'Licence / Master').trim(),
-      cycles: Array.isArray(body.cycles) && body.cycles.length > 0 ? body.cycles : ['Collège'],
+      cycles,
       programs: Array.isArray(body.programs) && body.programs.length > 0 ? body.programs : ['Congolais'],
       contractType: body.contractType || 'Permanent',
       hourlyRateFcfa: Math.max(0, Number(body.hourlyRateFcfa) || 5500),
@@ -2992,13 +3240,14 @@ async function startServer() {
       'Ajout enseignant',
       'Corps enseignants',
       teacher.matricule,
-      `${teacher.firstName} ${teacher.lastName} · ${teacher.specialty} (${teacher.hourlyRateFcfa} FCFA/h)`
+      `${teacher.firstName} ${teacher.lastName} · ${teacher.specialty} (${teacher.hourlyRateFcfa} FCFA/h)`,
+      targetSiteId
     );
     saveDatabase(db);
     res.status(201).json({ teacher });
   });
 
-  app.put('/api/teachers/:id', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.put('/api/teachers/:id', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.teachers.findIndex((t) => t.id === req.params.id);
@@ -3007,6 +3256,10 @@ async function startServer() {
       return;
     }
     const existing = db.teachers[idx];
+    if (!isWithinActorScope(actor, existing.siteId || 'site-1', null)) {
+      denyScope(res);
+      return;
+    }
     const updates = req.body as Partial<Teacher>;
     db.teachers[idx] = {
       ...existing,
@@ -3042,12 +3295,16 @@ async function startServer() {
     res.json({ teacher: db.teachers[idx] });
   });
 
-  app.delete('/api/teachers/:id', requireRole(['secretariat', 'admin']), (req, res) => {
+  app.delete('/api/teachers/:id', requireRole(['secretariat', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const target = db.teachers.find((t) => t.id === req.params.id);
     if (!target) {
       res.status(404).json({ error: 'Enseignant introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, target.siteId || 'site-1', null)) {
+      denyScope(res);
       return;
     }
     db.teachers = db.teachers.filter((t) => t.id !== req.params.id);
@@ -3057,13 +3314,14 @@ async function startServer() {
       'Suppression fiche enseignant',
       'Corps enseignants',
       target.matricule,
-      `${target.firstName} ${target.lastName} supprimé du répertoire actif.`
+      `${target.firstName} ${target.lastName} supprimé du répertoire actif.`,
+      target.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ ok: true });
   });
 
-  app.put('/api/hourly-rates/:id', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.put('/api/hourly-rates/:id', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const idx = db.hourlyRates.findIndex((r) => r.id === req.params.id);
@@ -3071,30 +3329,36 @@ async function startServer() {
       res.status(404).json({ error: 'Barème horaire introuvable.' });
       return;
     }
+    const existingRate = db.hourlyRates[idx];
+    const rateSite = existingRate.siteId || 'site-1';
+    if (!isWithinActorScope(actor, rateSite, existingRate.cycle)) {
+      denyScope(res);
+      return;
+    }
     const { baseHourlyRateFcfa, overtimeHourlyRateFcfa, headTeacherMonthlyBonusFcfa, applyToMatchingTeachers } =
       req.body as Partial<CycleHourlyRate> & { applyToMatchingTeachers?: boolean };
 
     const updated: CycleHourlyRate = {
-      ...db.hourlyRates[idx],
+      ...existingRate,
       baseHourlyRateFcfa:
         baseHourlyRateFcfa !== undefined
           ? Math.max(0, Number(baseHourlyRateFcfa))
-          : db.hourlyRates[idx].baseHourlyRateFcfa,
+          : existingRate.baseHourlyRateFcfa,
       overtimeHourlyRateFcfa:
         overtimeHourlyRateFcfa !== undefined
           ? Math.max(0, Number(overtimeHourlyRateFcfa))
-          : db.hourlyRates[idx].overtimeHourlyRateFcfa,
+          : existingRate.overtimeHourlyRateFcfa,
       headTeacherMonthlyBonusFcfa:
         headTeacherMonthlyBonusFcfa !== undefined
           ? Math.max(0, Number(headTeacherMonthlyBonusFcfa))
-          : db.hourlyRates[idx].headTeacherMonthlyBonusFcfa,
+          : existingRate.headTeacherMonthlyBonusFcfa,
     };
     db.hourlyRates[idx] = updated;
 
     let syncedTeachersCount = 0;
     if (applyToMatchingTeachers) {
       db.teachers = db.teachers.map((t) => {
-        if (t.cycles.includes(updated.cycle) && t.programs.includes(updated.program)) {
+        if ((t.siteId || 'site-1') === rateSite && t.cycles.includes(updated.cycle) && t.programs.includes(updated.program)) {
           syncedTeachersCount += 1;
           return { ...t, hourlyRateFcfa: updated.baseHourlyRateFcfa };
         }
@@ -3108,13 +3372,14 @@ async function startServer() {
       'Mise à jour barème horaire',
       'Taux horaires',
       updated.id,
-      `${updated.cycle} (${updated.program}) : ${updated.baseHourlyRateFcfa} FCFA/h (suppl. ${updated.overtimeHourlyRateFcfa} FCFA/h)${syncedTeachersCount > 0 ? ` · appliqué à ${syncedTeachersCount} enseignant(s)` : ''}.`
+      `${updated.cycle} (${updated.program}) : ${updated.baseHourlyRateFcfa} FCFA/h (suppl. ${updated.overtimeHourlyRateFcfa} FCFA/h)${syncedTeachersCount > 0 ? ` · appliqué à ${syncedTeachersCount} enseignant(s)` : ''}.`,
+      rateSite
     );
     saveDatabase(db);
     res.json({ hourlyRate: updated, syncedTeachersCount });
   });
 
-  app.post('/api/teacher-hours', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.post('/api/teacher-hours', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const { teacherId, date, month, hours, classOrSubject, notes } = req.body as {
@@ -3129,6 +3394,10 @@ async function startServer() {
     const teacher = db.teachers.find((t) => t.id === teacherId);
     if (!teacher) {
       res.status(404).json({ error: 'Enseignant introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, teacher.siteId || 'site-1', null)) {
+      denyScope(res);
       return;
     }
     const cleanHours = Number(hours);
@@ -3161,13 +3430,14 @@ async function startServer() {
       'Enregistrement heures enseignant',
       'Cumul heures',
       teacher.matricule,
-      `${teacher.firstName} ${teacher.lastName} · +${log.hours} h (${cleanMonth}) · Cumul : ${cumulativeHours} h × ${teacher.hourlyRateFcfa} FCFA = ${Math.round(cumulativeHours * teacher.hourlyRateFcfa)} FCFA`
+      `${teacher.firstName} ${teacher.lastName} · +${log.hours} h (${cleanMonth}) · Cumul : ${cumulativeHours} h × ${teacher.hourlyRateFcfa} FCFA = ${Math.round(cumulativeHours * teacher.hourlyRateFcfa)} FCFA`,
+      teacher.siteId || 'site-1'
     );
     saveDatabase(db);
     res.status(201).json({ hourLog: log, cumulativeHours });
   });
 
-  app.delete('/api/teacher-hours/:id', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.delete('/api/teacher-hours/:id', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     db.teacherHourLogs = db.teacherHourLogs || [];
@@ -3176,21 +3446,26 @@ async function startServer() {
       res.status(404).json({ error: 'Relevé d’heures introuvable.' });
       return;
     }
-    db.teacherHourLogs = db.teacherHourLogs.filter((l) => l.id !== req.params.id);
     const teacher = db.teachers.find((t) => t.id === target.teacherId);
+    if (teacher && !isWithinActorScope(actor, teacher.siteId || 'site-1', null)) {
+      denyScope(res);
+      return;
+    }
+    db.teacherHourLogs = db.teacherHourLogs.filter((l) => l.id !== req.params.id);
     addAuditLog(
       db,
       actor,
       'Suppression relevé d’heures',
       'Cumul heures',
       teacher?.matricule || target.teacherId,
-      `Retrait de ${target.hours} h du ${target.date} (${target.month}).`
+      `Retrait de ${target.hours} h du ${target.date} (${target.month}).`,
+      teacher?.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ ok: true });
   });
 
-  app.post('/api/payslips', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.post('/api/payslips', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const body = req.body as {
@@ -3212,6 +3487,10 @@ async function startServer() {
     const teacher = db.teachers.find((t) => t.id === body.teacherId);
     if (!teacher) {
       res.status(404).json({ error: 'Enseignant introuvable.' });
+      return;
+    }
+    if (!isWithinActorScope(actor, teacher.siteId || 'site-1', null)) {
+      denyScope(res);
       return;
     }
     if (!body.month) {
@@ -3254,22 +3533,28 @@ async function startServer() {
       'Édition bulletin de paye',
       'Paie',
       payslipNumber,
-      `${teacher.firstName} ${teacher.lastName} (${payslip.periodLabel}) · ${payslip.regularHours} h × ${payslip.hourlyRateFcfa} FCFA = ${payslip.netPayFcfa} FCFA`
+      `${teacher.firstName} ${teacher.lastName} (${payslip.periodLabel}) · ${payslip.regularHours} h × ${payslip.hourlyRateFcfa} FCFA = ${payslip.netPayFcfa} FCFA`,
+      teacher.siteId || 'site-1'
     );
     saveDatabase(db);
     res.status(201).json({ payslip });
   });
 
-  app.post('/api/payslips/batch', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.post('/api/payslips/batch', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
-    const { month } = req.body as { month?: string };
+    const { month, siteId } = req.body as { month?: string; siteId?: SiteId };
     if (!month) {
       res.status(400).json({ error: 'Veuillez sélectionner un mois de paie.' });
       return;
     }
 
-    const activeTeachers = db.teachers.filter((t) => t.status === 'actif');
+    const activeTeachers = db.teachers.filter(
+      (t) =>
+        t.status === 'actif' &&
+        isWithinActorScope(actor, t.siteId || 'site-1', null) &&
+        (!siteId || (t.siteId || 'site-1') === siteId)
+    );
     const existingTeacherIds = new Set(
       db.teacherPayslips.filter((p) => p.month === month).map((p) => p.teacherId)
     );
@@ -3303,7 +3588,7 @@ async function startServer() {
     }
 
     if (created.length === 0) {
-      res.status(400).json({ error: 'Tous les enseignants actifs ont déjà un bulletin généré pour ce mois.' });
+      res.status(400).json({ error: 'Tous les enseignants actifs du périmètre ont déjà un bulletin généré pour ce mois.' });
       return;
     }
 
@@ -3313,18 +3598,24 @@ async function startServer() {
       'Génération lot paie mensuelle',
       'Paie',
       month,
-      `${created.length} bulletin(s) de paye généré(s) en brouillon pour ${month}.`
+      `${created.length} bulletin(s) de paye généré(s) en brouillon pour ${month}.`,
+      siteId || (actor.siteId && actor.siteId !== 'all' ? actor.siteId : undefined)
     );
     saveDatabase(db);
     res.status(201).json({ createdCount: created.length, payslips: created });
   });
 
-  app.post('/api/payslips/:id/status', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.post('/api/payslips/:id/status', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const slip = db.teacherPayslips.find((p) => p.id === req.params.id);
     if (!slip) {
       res.status(404).json({ error: 'Bulletin de paye introuvable.' });
+      return;
+    }
+    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
+    if (teacher && !isWithinActorScope(actor, teacher.siteId || 'site-1', null)) {
+      denyScope(res);
       return;
     }
     const { status, paymentMethod } = req.body as {
@@ -3337,25 +3628,30 @@ async function startServer() {
       slip.paidAt = new Date().toISOString();
       slip.paidBy = actor.fullName;
     }
-    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
     addAuditLog(
       db,
       actor,
       `Statut bulletin de paye : ${status}`,
       'Paie',
       slip.payslipNumber,
-      `${teacher ? `${teacher.firstName} ${teacher.lastName}` : slip.teacherId} (${slip.periodLabel}) · ${slip.netPayFcfa} FCFA`
+      `${teacher ? `${teacher.firstName} ${teacher.lastName}` : slip.teacherId} (${slip.periodLabel}) · ${slip.netPayFcfa} FCFA`,
+      teacher?.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ payslip: slip });
   });
 
-  app.delete('/api/payslips/:id', requireRole(['secretariat', 'caisse', 'admin']), (req, res) => {
+  app.delete('/api/payslips/:id', requireRole(['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']), (req, res) => {
     const db = loadDatabase();
     const actor = getActor(req, db)!;
     const slip = db.teacherPayslips.find((p) => p.id === req.params.id);
     if (!slip) {
       res.status(404).json({ error: 'Bulletin de paye introuvable.' });
+      return;
+    }
+    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
+    if (teacher && !isWithinActorScope(actor, teacher.siteId || 'site-1', null)) {
+      denyScope(res);
       return;
     }
     if (slip.status === 'paye') {
@@ -3369,7 +3665,8 @@ async function startServer() {
       'Suppression bulletin de paye',
       'Paie',
       slip.payslipNumber,
-      `Bulletin ${slip.payslipNumber} (${slip.periodLabel}) supprimé.`
+      `Bulletin ${slip.payslipNumber} (${slip.periodLabel}) supprimé.`,
+      teacher?.siteId || 'site-1'
     );
     saveDatabase(db);
     res.json({ ok: true });

@@ -16,19 +16,20 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, type AppState, type SessionUser } from '../api';
+import { ALL_TRAINING_UNITS, getAllowedCyclesForUnits } from '../shared/schoolEngine';
 import type {
   CycleHourlyRate,
   PayslipPaymentMethod,
   PayslipStatus,
   SchoolCycle,
   SchoolProgram,
+  SiteId,
   Teacher,
   TeacherContractType,
   TeacherPayslip,
   TeacherStatus,
 } from '../types';
 import {
-  CYCLES,
   exportToCsv,
   formatDateFr,
   formatFcfa,
@@ -50,10 +51,24 @@ function getCurrentMonthValue(): string {
 export const TeachersView: React.FC<{
   state: AppState;
   session: SessionUser;
+  activeSiteId?: SiteId;
   onRefresh: () => Promise<void>;
-}> = ({ state, session, onRefresh }) => {
+}> = ({ state, session, activeSiteId = 'site-1', onRefresh }) => {
   const isReadOnly = session.role === 'direction';
-  const canDeleteTeacher = session.role === 'admin' || session.role === 'secretariat';
+  const canDeleteTeacher =
+    session.role === 'admin' ||
+    session.role === 'secretariat' ||
+    session.role === 'gestionnaire' ||
+    session.role === 'directeur_unite';
+  const allowedCycles = useMemo(
+    () =>
+      getAllowedCyclesForUnits(
+        session.allowedUnits && session.allowedUnits.length > 0
+          ? session.allowedUnits
+          : ALL_TRAINING_UNITS
+      ),
+    [session.allowedUnits]
+  );
 
   const [activeTab, setActiveTab] = useState<TeachersTab>('donnees');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -107,7 +122,7 @@ export const TeachersView: React.FC<{
     photoUrl: '',
     specialty: '',
     diploma: '',
-    cycles: ['Collège'],
+    cycles: [allowedCycles[0] || 'Collège'],
     programs: ['Congolais'],
     contractType: 'Permanent',
     hourlyRateFcfa: 5500,
@@ -467,7 +482,7 @@ export const TeachersView: React.FC<{
       } else {
         await apiRequest(
           '/api/teachers',
-          { method: 'POST', body: JSON.stringify(teacherForm) },
+          { method: 'POST', body: JSON.stringify({ ...teacherForm, siteId: activeSiteId }) },
           session
         );
         setFeedback({
@@ -606,7 +621,7 @@ export const TeachersView: React.FC<{
     try {
       const res = await apiRequest<{ createdCount: number }>(
         '/api/payslips/batch',
-        { method: 'POST', body: JSON.stringify({ month: selectedMonth }) },
+        { method: 'POST', body: JSON.stringify({ month: selectedMonth, siteId: activeSiteId }) },
         session
       );
       setFeedback({
@@ -949,7 +964,7 @@ export const TeachersView: React.FC<{
               className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
             >
               <option value="ALL">Tous les cycles</option>
-              {CYCLES.map((c) => (
+              {allowedCycles.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -2036,7 +2051,7 @@ export const TeachersView: React.FC<{
                   Cycles d’intervention
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {CYCLES.map((c) => (
+                  {allowedCycles.map((c) => (
                     <label key={c} className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"

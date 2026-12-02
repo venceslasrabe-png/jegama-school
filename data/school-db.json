@@ -30,7 +30,14 @@
         "minScore": 0
       }
     ],
-    "lastBackupAt": "2026-11-16T09:22:00.214Z"
+    "lastBackupAt": "2026-11-16T09:22:00.214Z",
+    "collectionAutomation": {
+      "autoNotifyOnOverdue": true,
+      "primaryChannel": "whatsapp_et_email",
+      "followUpDelayDays": 3,
+      "maxAutoReminders": 3,
+      "lastAutoRunAt": "2026-12-02T09:58:04.186Z"
+    }
   },
   "users": [
     {
@@ -40,7 +47,14 @@
       "role": "enseignant",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T11:12:44.971Z"
+      "lastLogin": "2026-11-24T11:12:44.971Z",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
     },
     {
       "id": "usr-sco",
@@ -49,7 +63,14 @@
       "role": "scolarite",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T12:14:55.955Z"
+      "lastLogin": "2026-11-24T12:14:55.955Z",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
     },
     {
       "id": "usr-cai",
@@ -58,7 +79,14 @@
       "role": "caisse",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T08:12:00.000Z"
+      "lastLogin": "2026-11-17T08:12:00.000Z",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
     },
     {
       "id": "usr-sec",
@@ -67,7 +95,14 @@
       "role": "secretariat",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T07:50:00.000Z"
+      "lastLogin": "2026-11-17T07:50:00.000Z",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
     },
     {
       "id": "usr-sur",
@@ -76,7 +111,14 @@
       "role": "surveillant",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T06:45:00.000Z"
+      "lastLogin": "2026-11-17T06:45:00.000Z",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
     },
     {
       "id": "usr-dir",
@@ -85,7 +127,15 @@
       "role": "direction",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T11:12:44.995Z"
+      "lastLogin": "2026-12-02T10:43:14.714Z",
+      "siteId": "all",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Supervision générale · Sites 1 & 2"
     },
     {
       "id": "usr-adm",
@@ -94,7 +144,130 @@
       "role": "admin",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T11:12:45.001Z"
+      "lastLogin": "2026-11-24T11:12:45.001Z",
+      "siteId": "all",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ]
+    },
+    {
+      "id": "usr-s1-dir-pp",
+      "username": "dir.pp.site1",
+      "fullName": "Mme Henriette Samba",
+      "role": "directeur_unite",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire"
+      ],
+      "poleTitle": "Directeur Préscolaire & Primaire · Site 1",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:10:00.000Z"
+    },
+    {
+      "id": "usr-s1-gest-pre",
+      "username": "gest.pre.site1",
+      "fullName": "Mme Nadine Koumba",
+      "role": "gestionnaire",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "prescolaire"
+      ],
+      "poleTitle": "Gestionnaire Préscolaire · Site 1",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:18:00.000Z"
+    },
+    {
+      "id": "usr-s1-gest-pri",
+      "username": "gest.pri.site1",
+      "fullName": "M. Serge Mabiala",
+      "role": "gestionnaire",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "primaire"
+      ],
+      "poleTitle": "Gestionnaire Primaire · Site 1",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:22:00.000Z"
+    },
+    {
+      "id": "usr-s1-dir-cl",
+      "username": "dir.cl.site1",
+      "fullName": "M. Prosper Nzoungou",
+      "role": "directeur_unite",
+      "siteId": "site-1",
+      "allowedUnits": [
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Directeur Collège & Lycée · Site 1",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:05:00.000Z"
+    },
+    {
+      "id": "usr-s2-dir-pp",
+      "username": "dir.pp.site2",
+      "fullName": "Mme Solange Poaty",
+      "role": "directeur_unite",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire"
+      ],
+      "poleTitle": "Directeur Préscolaire & Primaire · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:30:00.000Z"
+    },
+    {
+      "id": "usr-s2-gest-pre",
+      "username": "gest.pre.site2",
+      "fullName": "Mme Béatrice Malonga",
+      "role": "gestionnaire",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire"
+      ],
+      "poleTitle": "Gestionnaire Préscolaire · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": null
+    },
+    {
+      "id": "usr-s2-gest-pri",
+      "username": "gest.pri.site2",
+      "fullName": "M. Romaric Bakala",
+      "role": "gestionnaire",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "primaire"
+      ],
+      "poleTitle": "Gestionnaire Primaire · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": null
+    },
+    {
+      "id": "usr-s2-dir-cl",
+      "username": "dir.cl.site2",
+      "fullName": "M. Fabrice Mouanda",
+      "role": "directeur_unite",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Directeur Collège & Lycée · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T08:40:00.000Z"
     }
   ],
   "periods": [
@@ -106,7 +279,8 @@
       "endDate": "2026-12-18",
       "status": "verrouille",
       "validatedAt": "2026-11-15T16:00:00.000Z",
-      "validatedBy": "M. Jean-Baptiste Tchicaya"
+      "validatedBy": "M. Jean-Baptiste Tchicaya",
+      "siteId": "site-1"
     },
     {
       "id": "per-t2",
@@ -116,10 +290,45 @@
       "endDate": "2027-03-27",
       "status": "ouvert",
       "validatedAt": null,
-      "validatedBy": null
+      "validatedBy": null,
+      "siteId": "site-1"
     },
     {
       "id": "per-t3",
+      "label": "Trimestre 3",
+      "academicYear": "2026-2027",
+      "startDate": "2027-04-12",
+      "endDate": "2027-06-30",
+      "status": "ouvert",
+      "validatedAt": null,
+      "validatedBy": null,
+      "siteId": "site-1"
+    },
+    {
+      "id": "per-s2-t1",
+      "siteId": "site-2",
+      "label": "Trimestre 1",
+      "academicYear": "2026-2027",
+      "startDate": "2026-09-14",
+      "endDate": "2026-12-18",
+      "status": "verrouille",
+      "validatedAt": "2026-11-30T15:00:00.000Z",
+      "validatedBy": "M. Fabrice Mouanda"
+    },
+    {
+      "id": "per-s2-t2",
+      "siteId": "site-2",
+      "label": "Trimestre 2",
+      "academicYear": "2026-2027",
+      "startDate": "2027-01-05",
+      "endDate": "2027-03-27",
+      "status": "ouvert",
+      "validatedAt": null,
+      "validatedBy": null
+    },
+    {
+      "id": "per-s2-t3",
+      "siteId": "site-2",
       "label": "Trimestre 3",
       "academicYear": "2026-2027",
       "startDate": "2027-04-12",
@@ -131,8 +340,10 @@
   ],
   "feeGrid": [
     {
-      "id": "fee-mat-cg",
-      "cycle": "Maternelle",
+      "id": "fee-cls-gs",
+      "classId": "cls-gs",
+      "className": "Grande Section",
+      "cycle": "Préscolaire",
       "program": "Congolais",
       "registrationFee": 35000,
       "annualTuition": 180000,
@@ -152,7 +363,141 @@
           "amount": 60000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-cls-cm2",
+      "classId": "cls-cm2",
+      "className": "CM2 A",
+      "cycle": "Primaire",
+      "program": "Français",
+      "registrationFee": 60000,
+      "annualTuition": 420000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 200000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 140000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 140000,
+          "dueDate": "2027-04-15"
+        }
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-cls-4eme",
+      "classId": "cls-4eme",
+      "className": "4ème B",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "registrationFee": 45000,
+      "annualTuition": 270000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 135000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 90000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 90000,
+          "dueDate": "2027-04-15"
+        }
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-cls-1ere-s",
+      "classId": "cls-1ere-s",
+      "className": "1ère S",
+      "cycle": "Lycée Général",
+      "program": "Français",
+      "registrationFee": 90000,
+      "annualTuition": 660000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 310000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 220000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 220000,
+          "dueDate": "2027-04-15"
+        }
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-cls-tle-f2",
+      "classId": "cls-tle-f2",
+      "className": "Terminale F2",
+      "cycle": "Lycée Technique",
+      "program": "Congolais",
+      "registrationFee": 55000,
+      "annualTuition": 360000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 175000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 120000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 120000,
+          "dueDate": "2027-04-15"
+        }
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-mat-cg",
+      "cycle": "Préscolaire",
+      "program": "Congolais",
+      "registrationFee": 35000,
+      "annualTuition": 180000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 95000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 60000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 60000,
+          "dueDate": "2027-04-15"
+        }
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-pri-cg",
@@ -176,7 +521,8 @@
           "amount": 75000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-pri-fr",
@@ -200,7 +546,8 @@
           "amount": 140000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-col-cg",
@@ -224,7 +571,8 @@
           "amount": 90000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-col-fr",
@@ -248,7 +596,8 @@
           "amount": 180000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-lyg-cg",
@@ -272,7 +621,8 @@
           "amount": 110000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-lyt-cg",
@@ -296,7 +646,8 @@
           "amount": 120000,
           "dueDate": "2027-04-15"
         }
-      ]
+      ],
+      "siteId": "site-1"
     },
     {
       "id": "fee-lyg-fr",
@@ -320,6 +671,115 @@
           "amount": 220000,
           "dueDate": "2027-04-15"
         }
+      ],
+      "siteId": "site-1"
+    },
+    {
+      "id": "fee-cls-s2-pre",
+      "siteId": "site-2",
+      "classId": "cls-s2-pre",
+      "className": "Moyenne Section (S2)",
+      "cycle": "Préscolaire",
+      "program": "Congolais",
+      "registrationFee": 30000,
+      "annualTuition": 165000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 85000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 55000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 55000,
+          "dueDate": "2027-04-15"
+        }
+      ]
+    },
+    {
+      "id": "fee-cls-s2-pri",
+      "siteId": "site-2",
+      "classId": "cls-s2-pri",
+      "className": "CM1 A (S2)",
+      "cycle": "Primaire",
+      "program": "Congolais",
+      "registrationFee": 35000,
+      "annualTuition": 210000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 105000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 70000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 70000,
+          "dueDate": "2027-04-15"
+        }
+      ]
+    },
+    {
+      "id": "fee-cls-s2-col",
+      "siteId": "site-2",
+      "classId": "cls-s2-col",
+      "className": "6ème A (S2)",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "registrationFee": 45000,
+      "annualTuition": 255000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 130000,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 85000,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 85000,
+          "dueDate": "2027-04-15"
+        }
+      ]
+    },
+    {
+      "id": "fee-cls-s2-lyc",
+      "siteId": "site-2",
+      "classId": "cls-s2-lyc",
+      "className": "2nde C (S2)",
+      "cycle": "Lycée Général",
+      "program": "Congolais",
+      "registrationFee": 50000,
+      "annualTuition": 320000,
+      "installments": [
+        {
+          "label": "Inscription + 1ère Tranche",
+          "amount": 156500,
+          "dueDate": "2026-09-15"
+        },
+        {
+          "label": "2ème Tranche",
+          "amount": 106500,
+          "dueDate": "2027-01-10"
+        },
+        {
+          "label": "3ème Tranche",
+          "amount": 107000,
+          "dueDate": "2027-04-15"
+        }
       ]
     }
   ],
@@ -327,11 +787,12 @@
     {
       "id": "cls-gs",
       "name": "Grande Section",
-      "cycle": "Maternelle",
+      "cycle": "Préscolaire",
       "program": "Congolais",
       "room": "Pavillon A · Salle 01",
       "capacity": 25,
-      "headTeacher": "Mme Sylvie Koubemba"
+      "headTeacher": "Mme Sylvie Koubemba",
+      "siteId": "site-1"
     },
     {
       "id": "cls-cm2",
@@ -340,7 +801,8 @@
       "program": "Français",
       "room": "Bâtiment B · Salle 04",
       "capacity": 30,
-      "headTeacher": "M. Patrick Mampouya"
+      "headTeacher": "M. Patrick Mampouya",
+      "siteId": "site-1"
     },
     {
       "id": "cls-4eme",
@@ -349,7 +811,8 @@
       "program": "Congolais",
       "room": "Bâtiment C · Salle 11",
       "capacity": 35,
-      "headTeacher": "Mme Mireille Nkouka"
+      "headTeacher": "Mme Mireille Nkouka",
+      "siteId": "site-1"
     },
     {
       "id": "cls-1ere-s",
@@ -358,7 +821,8 @@
       "program": "Français",
       "room": "Bâtiment D · Salle 22",
       "capacity": 32,
-      "headTeacher": "M. Alain Makosso"
+      "headTeacher": "M. Alain Makosso",
+      "siteId": "site-1"
     },
     {
       "id": "cls-tle-f2",
@@ -367,7 +831,48 @@
       "program": "Congolais",
       "room": "Atelier Électronique · Labo 2",
       "capacity": 28,
-      "headTeacher": "Ing. Thierry Samba"
+      "headTeacher": "Ing. Thierry Samba",
+      "siteId": "site-1"
+    },
+    {
+      "id": "cls-s2-pre",
+      "siteId": "site-2",
+      "name": "Moyenne Section (S2)",
+      "cycle": "Préscolaire",
+      "program": "Congolais",
+      "room": "Site 2 · Pavillon A1",
+      "capacity": 24,
+      "headTeacher": "Mme Nadine Tchibinda"
+    },
+    {
+      "id": "cls-s2-pri",
+      "siteId": "site-2",
+      "name": "CM1 A (S2)",
+      "cycle": "Primaire",
+      "program": "Congolais",
+      "room": "Site 2 · Bâtiment B2",
+      "capacity": 30,
+      "headTeacher": "M. Romaric Bakala"
+    },
+    {
+      "id": "cls-s2-col",
+      "siteId": "site-2",
+      "name": "6ème A (S2)",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "room": "Site 2 · Bâtiment C1",
+      "capacity": 34,
+      "headTeacher": "M. Fabrice Mouanda"
+    },
+    {
+      "id": "cls-s2-lyc",
+      "siteId": "site-2",
+      "name": "2nde C (S2)",
+      "cycle": "Lycée Général",
+      "program": "Congolais",
+      "room": "Site 2 · Bâtiment D1",
+      "capacity": 32,
+      "headTeacher": "M. Giscard Mavoungou"
     }
   ],
   "subjects": [
@@ -378,7 +883,8 @@
       "cycle": "Primaire",
       "program": "Français",
       "coefficient": 4,
-      "teacherName": "M. Patrick Mampouya"
+      "teacherName": "M. Patrick Mampouya",
+      "siteId": "site-1"
     },
     {
       "id": "sub-pri-mat",
@@ -387,7 +893,8 @@
       "cycle": "Primaire",
       "program": "Français",
       "coefficient": 4,
-      "teacherName": "M. Patrick Mampouya"
+      "teacherName": "M. Patrick Mampouya",
+      "siteId": "site-1"
     },
     {
       "id": "sub-pri-hg",
@@ -396,7 +903,8 @@
       "cycle": "Primaire",
       "program": "Français",
       "coefficient": 2,
-      "teacherName": "Mme Carole Bakala"
+      "teacherName": "Mme Carole Bakala",
+      "siteId": "site-1"
     },
     {
       "id": "sub-pri-sci",
@@ -405,7 +913,8 @@
       "cycle": "Primaire",
       "program": "Français",
       "coefficient": 2,
-      "teacherName": "M. Patrick Mampouya"
+      "teacherName": "M. Patrick Mampouya",
+      "siteId": "site-1"
     },
     {
       "id": "sub-col-mat",
@@ -414,7 +923,8 @@
       "cycle": "Collège",
       "program": "Congolais",
       "coefficient": 4,
-      "teacherName": "M. Hervé Kengue"
+      "teacherName": "M. Hervé Kengue",
+      "siteId": "site-1"
     },
     {
       "id": "sub-col-fr",
@@ -423,7 +933,8 @@
       "cycle": "Collège",
       "program": "Congolais",
       "coefficient": 4,
-      "teacherName": "Mme Mireille Nkouka"
+      "teacherName": "Mme Mireille Nkouka",
+      "siteId": "site-1"
     },
     {
       "id": "sub-col-ang",
@@ -432,7 +943,8 @@
       "cycle": "Collège",
       "program": "Congolais",
       "coefficient": 2,
-      "teacherName": "M. David Oko"
+      "teacherName": "M. David Oko",
+      "siteId": "site-1"
     },
     {
       "id": "sub-col-pc",
@@ -441,7 +953,8 @@
       "cycle": "Collège",
       "program": "Congolais",
       "coefficient": 3,
-      "teacherName": "Mme Chantal Mbemba"
+      "teacherName": "Mme Chantal Mbemba",
+      "siteId": "site-1"
     },
     {
       "id": "sub-col-hg",
@@ -450,7 +963,8 @@
       "cycle": "Collège",
       "program": "Congolais",
       "coefficient": 2,
-      "teacherName": "M. Serge Ngatsono"
+      "teacherName": "M. Serge Ngatsono",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyg-mat",
@@ -459,7 +973,8 @@
       "cycle": "Lycée Général",
       "program": "Français",
       "coefficient": 5,
-      "teacherName": "M. Alain Makosso"
+      "teacherName": "M. Alain Makosso",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyg-pc",
@@ -468,7 +983,8 @@
       "cycle": "Lycée Général",
       "program": "Français",
       "coefficient": 4,
-      "teacherName": "Mme Sandrine Bouanga"
+      "teacherName": "Mme Sandrine Bouanga",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyg-svt",
@@ -477,7 +993,8 @@
       "cycle": "Lycée Général",
       "program": "Français",
       "coefficient": 3,
-      "teacherName": "M. Gervais Poaty"
+      "teacherName": "M. Gervais Poaty",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyg-fr",
@@ -486,7 +1003,8 @@
       "cycle": "Lycée Général",
       "program": "Français",
       "coefficient": 3,
-      "teacherName": "Mme Laure Tchibinda"
+      "teacherName": "Mme Laure Tchibinda",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyg-ang",
@@ -495,7 +1013,8 @@
       "cycle": "Lycée Général",
       "program": "Français",
       "coefficient": 2,
-      "teacherName": "M. David Oko"
+      "teacherName": "M. David Oko",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyt-el",
@@ -504,7 +1023,8 @@
       "cycle": "Lycée Technique",
       "program": "Congolais",
       "coefficient": 6,
-      "teacherName": "Ing. Thierry Samba"
+      "teacherName": "Ing. Thierry Samba",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyt-mat",
@@ -513,7 +1033,8 @@
       "cycle": "Lycée Technique",
       "program": "Congolais",
       "coefficient": 4,
-      "teacherName": "M. Alain Makosso"
+      "teacherName": "M. Alain Makosso",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyt-pc",
@@ -522,7 +1043,8 @@
       "cycle": "Lycée Technique",
       "program": "Congolais",
       "coefficient": 3,
-      "teacherName": "Mme Sandrine Bouanga"
+      "teacherName": "Mme Sandrine Bouanga",
+      "siteId": "site-1"
     },
     {
       "id": "sub-lyt-fr",
@@ -531,7 +1053,78 @@
       "cycle": "Lycée Technique",
       "program": "Congolais",
       "coefficient": 2,
-      "teacherName": "Mme Laure Tchibinda"
+      "teacherName": "Mme Laure Tchibinda",
+      "siteId": "site-1"
+    },
+    {
+      "id": "sub-s2-pre-ev",
+      "siteId": "site-2",
+      "code": "EVL",
+      "name": "Éveil & Motricité",
+      "cycle": "Préscolaire",
+      "program": "Congolais",
+      "coefficient": 2,
+      "teacherName": "Mme Nadine Tchibinda"
+    },
+    {
+      "id": "sub-s2-pri-fr",
+      "siteId": "site-2",
+      "code": "FRA",
+      "name": "Français (Site 2)",
+      "cycle": "Primaire",
+      "program": "Congolais",
+      "coefficient": 4,
+      "teacherName": "M. Romaric Bakala"
+    },
+    {
+      "id": "sub-s2-pri-mat",
+      "siteId": "site-2",
+      "code": "MAT",
+      "name": "Calcul & Géométrie",
+      "cycle": "Primaire",
+      "program": "Congolais",
+      "coefficient": 4,
+      "teacherName": "M. Romaric Bakala"
+    },
+    {
+      "id": "sub-s2-col-mat",
+      "siteId": "site-2",
+      "code": "MAT",
+      "name": "Mathématiques 6ème",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "coefficient": 4,
+      "teacherName": "M. Fabrice Mouanda"
+    },
+    {
+      "id": "sub-s2-col-fr",
+      "siteId": "site-2",
+      "code": "FRA",
+      "name": "Français 6ème",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "coefficient": 4,
+      "teacherName": "Mme Clarisse Poaty"
+    },
+    {
+      "id": "sub-s2-lyc-mat",
+      "siteId": "site-2",
+      "code": "MAT",
+      "name": "Mathématiques 2nde C",
+      "cycle": "Lycée Général",
+      "program": "Congolais",
+      "coefficient": 5,
+      "teacherName": "M. Giscard Mavoungou"
+    },
+    {
+      "id": "sub-s2-lyc-pc",
+      "siteId": "site-2",
+      "code": "PHY",
+      "name": "Sciences Physiques",
+      "cycle": "Lycée Général",
+      "program": "Congolais",
+      "coefficient": 4,
+      "teacherName": "M. Giscard Mavoungou"
     }
   ],
   "parents": [
@@ -542,7 +1135,8 @@
       "address": "Avenue Charles de Gaulle, Mpita, Pointe-Noire",
       "accessCode": "2468",
       "failedAttempts": 0,
-      "lockedUntil": null
+      "lockedUntil": null,
+      "email": "bienvenu.makosso@exemple.cg"
     },
     {
       "id": "par-2",
@@ -551,7 +1145,8 @@
       "address": "Quartier Côte Sauvage, Pointe-Noire",
       "accessCode": "1357",
       "failedAttempts": 0,
-      "lockedUntil": null
+      "lockedUntil": null,
+      "email": "hortense.tchicaya@exemple.cg"
     },
     {
       "id": "par-3",
@@ -560,7 +1155,8 @@
       "address": "Tié-Tié, Rue Mboukou, Pointe-Noire",
       "accessCode": "4321",
       "failedAttempts": 0,
-      "lockedUntil": null
+      "lockedUntil": null,
+      "email": "dieudonne.ngoma@exemple.cg"
     },
     {
       "id": "par-4",
@@ -568,6 +1164,27 @@
       "phone": "+242 06 441 72 15",
       "address": "Mpita-Wharf, Impasse Océan, Pointe-Noire",
       "accessCode": "8800",
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "email": "eugenie.loubaki@exemple.cg"
+    },
+    {
+      "id": "par-s2-1",
+      "fullName": "M. Gérard Mboumba",
+      "phone": "+242 06 711 40 25",
+      "email": "gerard.mboumba@exemple.cg",
+      "address": "Loandjili, Rue Tchystère, Pointe-Noire",
+      "accessCode": "3142",
+      "failedAttempts": 0,
+      "lockedUntil": null
+    },
+    {
+      "id": "par-s2-2",
+      "fullName": "Mme Sylviane Paka",
+      "phone": "+242 05 620 88 14",
+      "email": "sylviane.paka@exemple.cg",
+      "address": "Fond Tié-Tié, Pointe-Noire",
+      "accessCode": "7520",
       "failedAttempts": 0,
       "lockedUntil": null
     }
@@ -590,7 +1207,8 @@
       "parentId": "par-1",
       "academicYear": "2026-2027",
       "status": "reinscrit",
-      "createdAt": "2026-09-02T09:15:00.000Z"
+      "createdAt": "2026-09-02T09:15:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-2",
@@ -609,7 +1227,8 @@
       "parentId": "par-2",
       "academicYear": "2026-2027",
       "status": "reinscrit",
-      "createdAt": "2026-09-03T10:30:00.000Z"
+      "createdAt": "2026-09-03T10:30:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-3",
@@ -628,7 +1247,8 @@
       "parentId": "par-1",
       "academicYear": "2026-2027",
       "status": "reinscrit",
-      "createdAt": "2026-09-02T09:20:00.000Z"
+      "createdAt": "2026-09-02T09:20:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-4",
@@ -641,13 +1261,14 @@
       "birthPlace": "Pointe-Noire",
       "gender": "M",
       "photoUrl": "/src/assets/images/student_avatar_4_1794906895480.jpg",
-      "cycle": "Maternelle",
+      "cycle": "Préscolaire",
       "program": "Congolais",
       "classId": "cls-gs",
       "parentId": "par-3",
       "academicYear": "2026-2027",
       "status": "inscrit",
-      "createdAt": "2026-09-05T14:00:00.000Z"
+      "createdAt": "2026-09-05T14:00:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-5",
@@ -666,7 +1287,8 @@
       "parentId": "par-4",
       "academicYear": "2026-2027",
       "status": "reinscrit",
-      "createdAt": "2026-09-06T08:45:00.000Z"
+      "createdAt": "2026-09-06T08:45:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-6",
@@ -685,7 +1307,8 @@
       "parentId": "par-2",
       "academicYear": "2026-2027",
       "status": "inscrit",
-      "createdAt": "2026-09-08T11:10:00.000Z"
+      "createdAt": "2026-09-08T11:10:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-7",
@@ -704,7 +1327,8 @@
       "parentId": "par-3",
       "academicYear": "2026-2027",
       "status": "reinscrit",
-      "createdAt": "2026-09-09T15:25:00.000Z"
+      "createdAt": "2026-09-09T15:25:00.000Z",
+      "siteId": "site-1"
     },
     {
       "id": "stu-8",
@@ -723,7 +1347,88 @@
       "parentId": "par-4",
       "academicYear": "2026-2027",
       "status": "inscrit",
-      "createdAt": "2026-09-10T09:00:00.000Z"
+      "createdAt": "2026-09-10T09:00:00.000Z",
+      "siteId": "site-1"
+    },
+    {
+      "id": "stu-s2-1",
+      "siteId": "site-2",
+      "cardId": "JS-26-0009",
+      "cardStatus": "active",
+      "replacedCardIds": [],
+      "firstName": "Yannick",
+      "lastName": "MBOUMBA",
+      "birthDate": "2021-03-18",
+      "birthPlace": "Pointe-Noire",
+      "gender": "M",
+      "photoUrl": "/src/assets/images/student_avatar_4_1794906895480.jpg",
+      "cycle": "Préscolaire",
+      "program": "Congolais",
+      "classId": "cls-s2-pre",
+      "parentId": "par-s2-1",
+      "academicYear": "2026-2027",
+      "status": "inscrit",
+      "createdAt": "2026-09-04T09:10:00.000Z"
+    },
+    {
+      "id": "stu-s2-2",
+      "siteId": "site-2",
+      "cardId": "JS-26-0010",
+      "cardStatus": "active",
+      "replacedCardIds": [],
+      "firstName": "Naomi",
+      "lastName": "MBOUMBA",
+      "birthDate": "2017-06-22",
+      "birthPlace": "Pointe-Noire",
+      "gender": "F",
+      "photoUrl": "/src/assets/images/student_avatar_1_1794906894904.jpg",
+      "cycle": "Primaire",
+      "program": "Congolais",
+      "classId": "cls-s2-pri",
+      "parentId": "par-s2-1",
+      "academicYear": "2026-2027",
+      "status": "reinscrit",
+      "createdAt": "2026-09-04T09:15:00.000Z"
+    },
+    {
+      "id": "stu-s2-3",
+      "siteId": "site-2",
+      "cardId": "JS-26-0011",
+      "cardStatus": "active",
+      "replacedCardIds": [],
+      "firstName": "Cédric",
+      "lastName": "PAKA",
+      "birthDate": "2014-10-08",
+      "birthPlace": "Pointe-Noire",
+      "gender": "M",
+      "photoUrl": "/src/assets/images/student_avatar_2_1794906895155.jpg",
+      "cycle": "Collège",
+      "program": "Congolais",
+      "classId": "cls-s2-col",
+      "parentId": "par-s2-2",
+      "academicYear": "2026-2027",
+      "status": "reinscrit",
+      "createdAt": "2026-09-06T10:30:00.000Z"
+    },
+    {
+      "id": "stu-s2-4",
+      "siteId": "site-2",
+      "cardId": "JS-26-0012",
+      "cardStatus": "active",
+      "replacedCardIds": [],
+      "firstName": "Esther",
+      "lastName": "PAKA",
+      "birthDate": "2011-01-12",
+      "birthPlace": "Pointe-Noire",
+      "gender": "F",
+      "photoUrl": "/src/assets/images/student_avatar_3_1794906894849.jpg",
+      "cycle": "Lycée Général",
+      "program": "Congolais",
+      "classId": "cls-s2-lyc",
+      "parentId": "par-s2-2",
+      "academicYear": "2026-2027",
+      "status": "reinscrit",
+      "createdAt": "2026-09-06T10:35:00.000Z"
     }
   ],
   "paymentNotifications": [
@@ -736,7 +1441,8 @@
       "reason": "Inscription Primaire (Programme Français) · 1ère Tranche",
       "status": "encaisse",
       "createdAt": "2026-11-16T11:15:00.000Z",
-      "createdBy": "Mme Clarisse Mavoungou"
+      "createdBy": "Mme Clarisse Mavoungou",
+      "siteId": "site-1"
     },
     {
       "id": "notif-2",
@@ -747,7 +1453,20 @@
       "reason": "Inscription Lycée Général (Programme Français) · 1ère Tranche",
       "status": "en_attente",
       "createdAt": "2026-11-17T08:30:00.000Z",
-      "createdBy": "Mme Clarisse Mavoungou"
+      "createdBy": "Mme Clarisse Mavoungou",
+      "siteId": "site-1"
+    },
+    {
+      "id": "notif-s2-1",
+      "siteId": "site-2",
+      "studentId": "stu-s2-4",
+      "studentName": "Esther PAKA",
+      "cardId": "JS-26-0012",
+      "amountExpected": 160000,
+      "reason": "Inscription Lycée Général · Site 2 · 1ère Tranche",
+      "status": "en_attente",
+      "createdAt": "2026-12-01T09:45:00.000Z",
+      "createdBy": "M. Fabrice Mouanda"
     }
   ],
   "payments": [
@@ -760,7 +1479,8 @@
       "trancheLabel": "Inscription Primaire (Programme Français) · 1ère Tranche",
       "paidAt": "2026-11-17T12:47:49.845Z",
       "cashierName": "Mme Clarisse Mavoungou",
-      "notes": ""
+      "notes": "",
+      "siteId": "site-1"
     },
     {
       "id": "pay-1",
@@ -771,7 +1491,8 @@
       "trancheLabel": "Scolarité annuelle complète",
       "paidAt": "2026-09-05T10:15:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": "Paiement intégral annuel"
+      "notes": "Paiement intégral annuel",
+      "siteId": "site-1"
     },
     {
       "id": "pay-2",
@@ -782,7 +1503,8 @@
       "trancheLabel": "Inscription + 1ère et 2ème Tranches",
       "paidAt": "2026-09-12T14:20:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": "Reste 3ème tranche à régler en avril"
+      "notes": "Reste 3ème tranche à régler en avril",
+      "siteId": "site-1"
     },
     {
       "id": "pay-3",
@@ -793,7 +1515,8 @@
       "trancheLabel": "Scolarité annuelle complète",
       "paidAt": "2026-09-05T10:25:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": "Paiement groupé famille Makosso"
+      "notes": "Paiement groupé famille Makosso",
+      "siteId": "site-1"
     },
     {
       "id": "pay-4",
@@ -804,7 +1527,8 @@
       "trancheLabel": "Inscription + 1ère Tranche",
       "paidAt": "2026-09-14T09:05:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": ""
+      "notes": "",
+      "siteId": "site-1"
     },
     {
       "id": "pay-5",
@@ -815,7 +1539,8 @@
       "trancheLabel": "Inscription + 1ère Tranche",
       "paidAt": "2026-09-15T11:40:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": "Chèque BGFI n° 441209"
+      "notes": "Chèque BGFI n° 441209",
+      "siteId": "site-1"
     },
     {
       "id": "pay-6",
@@ -826,7 +1551,44 @@
       "trancheLabel": "Inscription + 1ère Tranche",
       "paidAt": "2026-09-16T08:50:00.000Z",
       "cashierName": "M. Brice Loubaki",
-      "notes": ""
+      "notes": "",
+      "siteId": "site-1"
+    },
+    {
+      "id": "pay-s2-1",
+      "siteId": "site-2",
+      "receiptNumber": "REC-2026-0007",
+      "studentId": "stu-s2-1",
+      "amountPaid": 195000,
+      "method": "Espèces",
+      "trancheLabel": "Scolarité annuelle complète",
+      "paidAt": "2026-09-08T10:00:00.000Z",
+      "cashierName": "Mme Béatrice Malonga",
+      "notes": "Règlement complet Site 2 (Préscolaire)"
+    },
+    {
+      "id": "pay-s2-2",
+      "siteId": "site-2",
+      "receiptNumber": "REC-2026-0008",
+      "studentId": "stu-s2-2",
+      "amountPaid": 245000,
+      "method": "Virement",
+      "trancheLabel": "Scolarité annuelle complète",
+      "paidAt": "2026-09-08T10:15:00.000Z",
+      "cashierName": "M. Romaric Bakala",
+      "notes": "Règlement complet Site 2 (Primaire)"
+    },
+    {
+      "id": "pay-s2-3",
+      "siteId": "site-2",
+      "receiptNumber": "REC-2026-0009",
+      "studentId": "stu-s2-3",
+      "amountPaid": 130000,
+      "method": "Espèces",
+      "trancheLabel": "Inscription + 1ère Tranche",
+      "paidAt": "2026-09-10T11:20:00.000Z",
+      "cashierName": "M. Fabrice Mouanda",
+      "notes": "Acompte Collège Site 2"
     }
   ],
   "attendanceLogs": [
@@ -966,6 +1728,48 @@
       "status": "present",
       "reason": "Sortie autorisée (rdv médical)",
       "recordedBy": "M. Rodrigue Ngoma",
+      "correctedBy": null,
+      "correctedAt": null,
+      "offlineSynced": true
+    },
+    {
+      "id": "att-s2-1",
+      "studentId": "stu-s2-1",
+      "cardId": "JS-26-0009",
+      "type": "entree",
+      "timestamp": "2026-12-02T07:30:00.000Z",
+      "dateStr": "2026-12-02",
+      "status": "present",
+      "reason": "",
+      "recordedBy": "Guérite Site 2",
+      "correctedBy": null,
+      "correctedAt": null,
+      "offlineSynced": true
+    },
+    {
+      "id": "att-s2-2",
+      "studentId": "stu-s2-2",
+      "cardId": "JS-26-0010",
+      "type": "entree",
+      "timestamp": "2026-12-02T07:32:00.000Z",
+      "dateStr": "2026-12-02",
+      "status": "present",
+      "reason": "",
+      "recordedBy": "Guérite Site 2",
+      "correctedBy": null,
+      "correctedAt": null,
+      "offlineSynced": true
+    },
+    {
+      "id": "att-s2-3",
+      "studentId": "stu-s2-3",
+      "cardId": "JS-26-0011",
+      "type": "entree",
+      "timestamp": "2026-12-02T07:25:00.000Z",
+      "dateStr": "2026-12-02",
+      "status": "present",
+      "reason": "",
+      "recordedBy": "Guérite Site 2",
       "correctedBy": null,
       "correctedAt": null,
       "offlineSynced": true
@@ -1571,6 +2375,66 @@
       "validatedAt": null,
       "validatedBy": null,
       "rejectionReason": null
+    },
+    {
+      "id": "grd-s2-1",
+      "studentId": "stu-s2-2",
+      "subjectId": "sub-s2-pri-fr",
+      "periodId": "per-s2-t1",
+      "values": [
+        15,
+        16
+      ],
+      "average": 15.5,
+      "teacherAppreciation": "Très bonne expression (Site 2).",
+      "updatedAt": "2026-12-10T10:00:00.000Z",
+      "updatedBy": "M. Romaric Bakala",
+      "validationStatus": "valide",
+      "submittedAt": "2026-12-10T10:00:00.000Z",
+      "submittedBy": "M. Romaric Bakala",
+      "validatedAt": "2026-12-12T15:00:00.000Z",
+      "validatedBy": "Mme Solange Poaty",
+      "rejectionReason": null
+    },
+    {
+      "id": "grd-s2-2",
+      "studentId": "stu-s2-2",
+      "subjectId": "sub-s2-pri-mat",
+      "periodId": "per-s2-t1",
+      "values": [
+        14.5,
+        15.5
+      ],
+      "average": 15,
+      "teacherAppreciation": "Résultats solides.",
+      "updatedAt": "2026-12-10T10:00:00.000Z",
+      "updatedBy": "M. Romaric Bakala",
+      "validationStatus": "valide",
+      "submittedAt": "2026-12-10T10:00:00.000Z",
+      "submittedBy": "M. Romaric Bakala",
+      "validatedAt": "2026-12-12T15:00:00.000Z",
+      "validatedBy": "Mme Solange Poaty",
+      "rejectionReason": null
+    },
+    {
+      "id": "grd-s2-3",
+      "studentId": "stu-s2-3",
+      "subjectId": "sub-s2-col-mat",
+      "periodId": "per-s2-t1",
+      "values": [
+        13,
+        14
+      ],
+      "average": 13.5,
+      "teacherAppreciation": "Bon début de trimestre.",
+      "updatedAt": "2026-12-11T10:00:00.000Z",
+      "updatedBy": "M. Fabrice Mouanda",
+      "validationStatus": "valide",
+      "submittedAt": "2026-12-11T10:00:00.000Z",
+      "submittedBy": "M. Fabrice Mouanda",
+      "validatedAt": "2026-12-12T15:00:00.000Z",
+      "validatedBy": "M. Fabrice Mouanda",
+      "rejectionReason": null
     }
   ],
   "bulletins": [
@@ -1753,9 +2617,38 @@
       "printedAt": null,
       "deliveredAt": null,
       "receivedBy": null
+    },
+    {
+      "id": "bul-s2-1",
+      "studentId": "stu-s2-2",
+      "periodId": "per-s2-t1",
+      "classId": "cls-s2-pri",
+      "generalAverage": 15.25,
+      "rank": 1,
+      "totalStudents": 1,
+      "mention": "Bien",
+      "absencesCount": 0,
+      "latesCount": 0,
+      "appreciation": "Très bon trimestre au Site 2 Loandjili.",
+      "deliveryStatus": "valide",
+      "validatedAt": "2026-11-30T15:30:00.000Z",
+      "printedAt": null,
+      "deliveredAt": null,
+      "receivedBy": null
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1796205484206-fwf1",
+      "timestamp": "2026-12-02T09:58:04.206Z",
+      "userId": "usr-system-recouvrement",
+      "userName": "Automate Recouvrement J+3",
+      "userRole": "admin",
+      "action": "Relance automatique J+3",
+      "entityType": "Recouvrement",
+      "entityId": "JS-26-0008",
+      "details": "Junior KOUBEMBA (Mme Eugénie Loubaki) · Canaux : SMS / WhatsApp + Email · Échu : 310 000 FCFA."
+    },
     {
       "id": "aud-1795518765148-txm7",
       "timestamp": "2026-11-24T11:12:45.148Z",
@@ -2121,13 +3014,16 @@
     }
   ],
   "counters": {
-    "cardSeq": 8,
-    "receiptSeq": 7,
+    "cardSeq": 12,
+    "receiptSeq": 9,
     "teacherSeq": 9,
     "payslipSeq": 8,
     "archivesSeeded": true,
     "gradeWorkflowSeeded": true,
-    "collectionRemindersSeeded": true
+    "collectionRemindersSeeded": true,
+    "reinscriptionsSeeded": true,
+    "classFeesSeeded": true,
+    "multiSiteSeeded": true
   },
   "archivedYears": [
     {
@@ -2375,11 +3271,12 @@
   "hourlyRates": [
     {
       "id": "rate-mat-cg",
-      "cycle": "Maternelle",
+      "cycle": "Préscolaire",
       "program": "Congolais",
       "baseHourlyRateFcfa": 3500,
       "overtimeHourlyRateFcfa": 4500,
-      "headTeacherMonthlyBonusFcfa": 20000
+      "headTeacherMonthlyBonusFcfa": 20000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-pri-cg",
@@ -2387,7 +3284,8 @@
       "program": "Congolais",
       "baseHourlyRateFcfa": 4000,
       "overtimeHourlyRateFcfa": 5000,
-      "headTeacherMonthlyBonusFcfa": 25000
+      "headTeacherMonthlyBonusFcfa": 25000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-pri-fr",
@@ -2395,7 +3293,8 @@
       "program": "Français",
       "baseHourlyRateFcfa": 5000,
       "overtimeHourlyRateFcfa": 6250,
-      "headTeacherMonthlyBonusFcfa": 30000
+      "headTeacherMonthlyBonusFcfa": 30000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-col-cg",
@@ -2403,7 +3302,8 @@
       "program": "Congolais",
       "baseHourlyRateFcfa": 5500,
       "overtimeHourlyRateFcfa": 7000,
-      "headTeacherMonthlyBonusFcfa": 35000
+      "headTeacherMonthlyBonusFcfa": 35000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-col-fr",
@@ -2411,7 +3311,8 @@
       "program": "Français",
       "baseHourlyRateFcfa": 6500,
       "overtimeHourlyRateFcfa": 8000,
-      "headTeacherMonthlyBonusFcfa": 40000
+      "headTeacherMonthlyBonusFcfa": 40000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-lyg-cg",
@@ -2419,7 +3320,8 @@
       "program": "Congolais",
       "baseHourlyRateFcfa": 7000,
       "overtimeHourlyRateFcfa": 8750,
-      "headTeacherMonthlyBonusFcfa": 40000
+      "headTeacherMonthlyBonusFcfa": 40000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-lyg-fr",
@@ -2427,7 +3329,8 @@
       "program": "Français",
       "baseHourlyRateFcfa": 8000,
       "overtimeHourlyRateFcfa": 10000,
-      "headTeacherMonthlyBonusFcfa": 45000
+      "headTeacherMonthlyBonusFcfa": 45000,
+      "siteId": "site-1"
     },
     {
       "id": "rate-lyt-cg",
@@ -2435,7 +3338,8 @@
       "program": "Congolais",
       "baseHourlyRateFcfa": 7500,
       "overtimeHourlyRateFcfa": 9500,
-      "headTeacherMonthlyBonusFcfa": 45000
+      "headTeacherMonthlyBonusFcfa": 45000,
+      "siteId": "site-1"
     }
   ],
   "teachers": [
@@ -2452,7 +3356,7 @@
       "specialty": "Éveil, Langage & Pré-écriture",
       "diploma": "Licence Sciences de l’Éducation",
       "cycles": [
-        "Maternelle"
+        "Préscolaire"
       ],
       "programs": [
         "Congolais"
@@ -2464,7 +3368,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2022-09-10",
       "bankOrMobileAccount": "MTN MoMo +242 06 621 14 08",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-2",
@@ -2492,7 +3397,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2021-09-01",
       "bankOrMobileAccount": "BGFI Bank · CG04 0012 4481",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-3",
@@ -2519,7 +3425,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2023-09-05",
       "bankOrMobileAccount": "Airtel Money +242 05 845 33 19",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-4",
@@ -2548,7 +3455,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2020-09-14",
       "bankOrMobileAccount": "Ecobank · CG08 7731 0092",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-5",
@@ -2577,7 +3485,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2024-09-09",
       "bankOrMobileAccount": "MTN MoMo +242 06 519 77 42",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-6",
@@ -2604,7 +3513,8 @@
       "cnssRatePercent": 4,
       "hireDate": "2021-10-01",
       "bankOrMobileAccount": "BGFI Bank · CG04 9981 2015",
-      "status": "actif"
+      "status": "actif",
+      "siteId": "site-1"
     },
     {
       "id": "tch-7",
@@ -2633,6 +3543,65 @@
       "cnssRatePercent": 0,
       "hireDate": "2025-09-15",
       "bankOrMobileAccount": "Airtel Money +242 05 614 09 75",
+      "status": "actif",
+      "siteId": "site-1"
+    },
+    {
+      "id": "tch-s2-1",
+      "siteId": "site-2",
+      "matricule": "ENS-26-008",
+      "firstName": "Nadine",
+      "lastName": "TCHIBINDA",
+      "gender": "F",
+      "phone": "+242 06 720 15 44",
+      "email": "n.tchibinda@jegama-school.cg",
+      "address": "Loandjili, Pointe-Noire",
+      "photoUrl": "",
+      "specialty": "Éveil Préscolaire & Primaire",
+      "diploma": "Licence Pédagogie",
+      "cycles": [
+        "Préscolaire",
+        "Primaire"
+      ],
+      "programs": [
+        "Congolais"
+      ],
+      "contractType": "Permanent",
+      "hourlyRateFcfa": 4000,
+      "weeklyHoursQuota": 22,
+      "baseBonusFcfa": 0,
+      "cnssRatePercent": 0,
+      "hireDate": "2023-09-12",
+      "bankOrMobileAccount": "MTN MoMo +242 06 720 15 44",
+      "status": "actif"
+    },
+    {
+      "id": "tch-s2-2",
+      "siteId": "site-2",
+      "matricule": "ENS-26-009",
+      "firstName": "Giscard",
+      "lastName": "MAVOUNGOU",
+      "gender": "M",
+      "phone": "+242 06 833 90 12",
+      "email": "g.mavoungou@jegama-school.cg",
+      "address": "Loandjili, Pointe-Noire",
+      "photoUrl": "",
+      "specialty": "Mathématiques & Sciences Physiques",
+      "diploma": "Master Sciences Physiques",
+      "cycles": [
+        "Collège",
+        "Lycée Général"
+      ],
+      "programs": [
+        "Congolais"
+      ],
+      "contractType": "Permanent",
+      "hourlyRateFcfa": 7000,
+      "weeklyHoursQuota": 20,
+      "baseBonusFcfa": 0,
+      "cnssRatePercent": 0,
+      "hireDate": "2022-09-05",
+      "bankOrMobileAccount": "BGFI Bank · CG04 3319 0082",
       "status": "actif"
     }
   ],
@@ -3194,6 +4163,44 @@
   ],
   "collectionReminders": [
     {
+      "id": "rem-auto-1796205484186-stu-8-1",
+      "studentId": "stu-8",
+      "parentId": "par-4",
+      "channel": "Email",
+      "status": "relance_2",
+      "amountDueFcfa": 750000,
+      "overdueFcfa": 310000,
+      "promisedDate": null,
+      "notes": "Relance automatique J+3 envoyée via Email après 10 j sans paiement.",
+      "sentAt": "2026-12-02T09:58:04.186Z",
+      "sentBy": "Automate Recouvrement J+3",
+      "recipientContact": "eugenie.loubaki@exemple.cg",
+      "messageBody": "Relance J+3 · Bonjour Mme Eugénie Loubaki, suite à notre premier message resté sans régularisation, le dossier de Junior KOUBEMBA (JS-26-0008) présente toujours un montant échu de 310 000 FCFA (solde restant : 750 000 FCFA). Merci de passer à la Caisse de JEGAMA SCHOOL dans les plus brefs délais.",
+      "deliveryState": "envoye",
+      "isAutomatic": true,
+      "sequenceStep": 2,
+      "nextFollowUpAt": "2026-12-05T09:58:04.186Z"
+    },
+    {
+      "id": "rem-auto-1796205484186-stu-8-0",
+      "studentId": "stu-8",
+      "parentId": "par-4",
+      "channel": "SMS / WhatsApp",
+      "status": "relance_2",
+      "amountDueFcfa": 750000,
+      "overdueFcfa": 310000,
+      "promisedDate": null,
+      "notes": "Relance automatique J+3 envoyée via SMS / WhatsApp après 10 j sans paiement.",
+      "sentAt": "2026-12-02T09:58:04.186Z",
+      "sentBy": "Automate Recouvrement J+3",
+      "recipientContact": "+242 06 441 72 15",
+      "messageBody": "Relance J+3 · Bonjour Mme Eugénie Loubaki, suite à notre premier message resté sans régularisation, le dossier de Junior KOUBEMBA (JS-26-0008) présente toujours un montant échu de 310 000 FCFA (solde restant : 750 000 FCFA). Merci de passer à la Caisse de JEGAMA SCHOOL dans les plus brefs délais.",
+      "deliveryState": "envoye",
+      "isAutomatic": true,
+      "sequenceStep": 2,
+      "nextFollowUpAt": "2026-12-05T09:58:04.186Z"
+    },
+    {
       "id": "rem-seed-1",
       "studentId": "stu-6",
       "parentId": "par-2",
@@ -3218,6 +4225,135 @@
       "notes": "Accord de moratoire signé avec Mme Eugénie Loubaki pour régularisation de l’inscription et 1ère tranche.",
       "sentAt": "2026-11-21T14:15:00.000Z",
       "sentBy": "Mme Clarisse Mavoungou"
+    }
+  ],
+  "reenrollments": [
+    {
+      "id": "reins-seed-1",
+      "studentId": "stu-1",
+      "cardId": "JS-26-0001",
+      "fromAcademicYear": "2025-2026",
+      "toAcademicYear": "2026-2027",
+      "fromCycle": "Primaire",
+      "toCycle": "Primaire",
+      "fromProgram": "Français",
+      "toProgram": "Français",
+      "fromClassId": "cls-cm2",
+      "toClassId": "cls-cm2",
+      "decision": "passage",
+      "previousBalanceFcfa": 0,
+      "reinscriptionFeeFcfa": 200000,
+      "parentPhone": "+242 06 612 45 89",
+      "parentEmail": "bienvenu.makosso@exemple.cg",
+      "notes": "Réinscription 2026-2027 validée sur dossier conservé (JS-26-0001).",
+      "reinscritAt": "2026-09-02T09:15:00.000Z",
+      "reinscritBy": "Mme Clarisse Mavoungou"
+    },
+    {
+      "id": "reins-seed-2",
+      "studentId": "stu-2",
+      "cardId": "JS-26-0002",
+      "fromAcademicYear": "2025-2026",
+      "toAcademicYear": "2026-2027",
+      "fromCycle": "Lycée Général",
+      "toCycle": "Lycée Général",
+      "fromProgram": "Français",
+      "toProgram": "Français",
+      "fromClassId": "cls-1ere-s",
+      "toClassId": "cls-1ere-s",
+      "decision": "passage",
+      "previousBalanceFcfa": 0,
+      "reinscriptionFeeFcfa": 310000,
+      "parentPhone": "+242 05 534 19 22",
+      "parentEmail": "hortense.tchicaya@exemple.cg",
+      "notes": "Réinscription 2026-2027 validée sur dossier conservé (JS-26-0002).",
+      "reinscritAt": "2026-09-03T10:30:00.000Z",
+      "reinscritBy": "Mme Clarisse Mavoungou"
+    },
+    {
+      "id": "reins-seed-3",
+      "studentId": "stu-3",
+      "cardId": "JS-26-0003",
+      "fromAcademicYear": "2025-2026",
+      "toAcademicYear": "2026-2027",
+      "fromCycle": "Collège",
+      "toCycle": "Collège",
+      "fromProgram": "Congolais",
+      "toProgram": "Congolais",
+      "fromClassId": "cls-4eme",
+      "toClassId": "cls-4eme",
+      "decision": "passage",
+      "previousBalanceFcfa": 0,
+      "reinscriptionFeeFcfa": 135000,
+      "parentPhone": "+242 06 612 45 89",
+      "parentEmail": "bienvenu.makosso@exemple.cg",
+      "notes": "Réinscription 2026-2027 validée sur dossier conservé (JS-26-0003).",
+      "reinscritAt": "2026-09-02T09:20:00.000Z",
+      "reinscritBy": "Mme Clarisse Mavoungou"
+    },
+    {
+      "id": "reins-seed-4",
+      "studentId": "stu-5",
+      "cardId": "JS-26-0005",
+      "fromAcademicYear": "2025-2026",
+      "toAcademicYear": "2026-2027",
+      "fromCycle": "Lycée Technique",
+      "toCycle": "Lycée Technique",
+      "fromProgram": "Congolais",
+      "toProgram": "Congolais",
+      "fromClassId": "cls-tle-f2",
+      "toClassId": "cls-tle-f2",
+      "decision": "passage",
+      "previousBalanceFcfa": 0,
+      "reinscriptionFeeFcfa": 175000,
+      "parentPhone": "+242 06 441 72 15",
+      "parentEmail": "eugenie.loubaki@exemple.cg",
+      "notes": "Réinscription 2026-2027 validée sur dossier conservé (JS-26-0005).",
+      "reinscritAt": "2026-09-06T08:45:00.000Z",
+      "reinscritBy": "Mme Clarisse Mavoungou"
+    },
+    {
+      "id": "reins-seed-5",
+      "studentId": "stu-7",
+      "cardId": "JS-26-0007",
+      "fromAcademicYear": "2025-2026",
+      "toAcademicYear": "2026-2027",
+      "fromCycle": "Collège",
+      "toCycle": "Collège",
+      "fromProgram": "Congolais",
+      "toProgram": "Congolais",
+      "fromClassId": "cls-4eme",
+      "toClassId": "cls-4eme",
+      "decision": "passage",
+      "previousBalanceFcfa": 0,
+      "reinscriptionFeeFcfa": 135000,
+      "parentPhone": "+242 06 890 11 40",
+      "parentEmail": "dieudonne.ngoma@exemple.cg",
+      "notes": "Réinscription 2026-2027 validée sur dossier conservé (JS-26-0007).",
+      "reinscritAt": "2026-09-09T15:25:00.000Z",
+      "reinscritBy": "Mme Clarisse Mavoungou"
+    }
+  ],
+  "sites": [
+    {
+      "id": "site-1",
+      "code": "S1",
+      "name": "Site 1 · Campus Principal (Mpita-Wharf)",
+      "shortName": "Site 1 · Mpita",
+      "address": "Mpita-Wharf",
+      "city": "Pointe-Noire",
+      "phone": "+242 06 600 11 01",
+      "active": true
+    },
+    {
+      "id": "site-2",
+      "code": "S2",
+      "name": "Site 2 · Campus Annexe (Loandjili)",
+      "shortName": "Site 2 · Loandjili",
+      "address": "Boulevard de Loandjili",
+      "city": "Pointe-Noire",
+      "phone": "+242 06 600 22 02",
+      "active": true
     }
   ]
 }

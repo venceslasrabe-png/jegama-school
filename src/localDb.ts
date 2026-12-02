@@ -1,4 +1,5 @@
 import {
+  ALL_TRAINING_UNITS,
   addAuditLog,
   buildAcademicYearArchive,
   buildMailtoLaunchUrl,
@@ -14,13 +15,18 @@ import {
   ensureArchiveSeedData,
   ensureClassFeeGridData,
   ensureGradeWorkflowData,
+  ensureMultiSiteData,
   ensureRecouvrementData,
   ensureReinscriptionData,
   ensureTeacherSeedData,
   evaluateStudentAutoFollowUp,
   getDefaultCollectionAutomation,
+  getDefaultScopeForRole,
+  getDefaultSites,
   getFeeForReinscription,
   getTeacherCumulativeHours,
+  isWithinActorScope,
+  normalizeSchoolCycle,
   recalculateClassBulletins,
   resolveFeeGridItem,
   runAutomaticOverdueNotifications,
@@ -48,10 +54,13 @@ import type {
   ReminderStatus,
   SchoolClass,
   SchoolDatabase,
+  SchoolSite,
+  SiteId,
   Student,
   Subject,
   Teacher,
   TeacherHourLog,
+  TrainingUnit,
   UserAccount,
   UserRole,
 } from './types';
@@ -124,6 +133,7 @@ function hydrateDb(raw: SchoolDatabase | null): SchoolDatabase {
   ensureRecouvrementData(raw);
   ensureReinscriptionData(raw);
   ensureClassFeeGridData(raw);
+  ensureMultiSiteData(raw);
   return raw;
 }
 
@@ -170,11 +180,19 @@ function getActorFromSession(
   if (session.role === 'parent') {
     const parent = db.parents.find((p) => p.id === session.id);
     if (!parent) return null;
-    return { id: parent.id, fullName: parent.fullName, role: 'parent' };
+    return { id: parent.id, fullName: parent.fullName, role: 'parent', siteId: 'all', allowedUnits: [] };
   }
   const user = db.users.find((u) => u.id === session.id && u.active);
   if (!user) return null;
-  return { id: user.id, fullName: user.fullName, role: user.role };
+  const fallbackScope = getDefaultScopeForRole(user.role);
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    role: user.role,
+    siteId: user.siteId || fallbackScope.siteId,
+    allowedUnits: user.allowedUnits && user.allowedUnits.length > 0 ? user.allowedUnits : fallbackScope.allowedUnits,
+    poleTitle: user.poleTitle,
+  };
 }
 
 function assertRole(
@@ -187,12 +205,28 @@ function assertRole(
     throw new Error('Authentification requise.');
   }
   if (actor.role === 'direction') {
-    throw new Error('Action refusée : le profil Direction générale est strictement en lecture seule.');
+    throw new Error('Action refusée : le profil Directeur Général est strictement en lecture seule.');
   }
   if (!allowed.includes(actor.role)) {
     throw new Error(`Droits insuffisants pour le profil ${actor.role}.`);
   }
   return actor;
+}
+
+function resolveTargetSiteId(actor: ActorContext, requestedSiteId?: SiteId): SiteId {
+  if (actor.siteId && actor.siteId !== 'all') {
+    if (requestedSiteId && requestedSiteId !== actor.siteId) {
+      throw new Error('Accès refusé : action hors de votre site ou unité de formation autorisée.');
+    }
+    return actor.siteId;
+  }
+  return requestedSiteId === 'site-2' ? 'site-2' : 'site-1';
+}
+
+function assertActorScope(actor: ActorContext, targetSiteId?: SiteId | null, targetCycle?: Student['cycle'] | string | null) {
+  if (!isWithinActorScope(actor, targetSiteId || 'site-1', targetCycle)) {
+    throw new Error('Accès refusé : action hors de votre site ou unité de formation autorisée.');
+  }
 }
 
 function parseBody<T>(options?: RequestInit): T {
@@ -218,6 +252,7 @@ export async function handleLocalApiRequest<T>(
       staffProfiles: db.users
         .filter((u) => u.active)
         .map(({ password: _p, ...u }) => u),
+      sites: db.sites || getDefaultSites(),
       schoolName: db.settings.schoolName,
       address: `${db.settings.address}, ${db.settings.city}`,
       academicYear: db.settings.currentAcademicYear,
@@ -235,9 +270,16 @@ export async function handleLocalApiRequest<T>(
     if (!user.active) throw new Error('Compte utilisateur désactivé par l’administrateur.');
     if (user.password !== password) throw new Error('Mot de passe incorrect.');
     user.lastLogin = new Date().toISOString();
+    const scope = getDefaultScopeForRole(user.role);
     await saveLocalDatabase(db);
     const { password: _p, ...safeUser } = user;
-    return { user: safeUser } as T;
+    return {
+      user: {
+        ...safeUser,
+        siteId: user.siteId || scope.siteId,
+        allowedUnits: user.allowedUnits && user.allowedUnits.length > 0 ? user.allowedUnits : scope.allowedUnits,
+      },
+    } as T;
   }
 
   if (method === 'POST' && path === '/api/auth/parent-login') {
@@ -277,7 +319,7 @@ export async function handleLocalApiRequest<T>(
 
   // --- PARENTS ---
   if (method === 'POST' && path === '/api/parents') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { fullName, phone, email, whatsappPhone, address, accessCode } =
       parseBody<Partial<ParentTutor>>(options);
     if (!fullName || !phone) throw new Error('Nom complet et téléphone requis.');
@@ -301,7 +343,7 @@ export async function handleLocalApiRequest<T>(
 
   const parentUpdateMatch = path.match(/^\/api\/parents\/([^/]+)$/);
   if (method === 'PUT' && parentUpdateMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.parents.findIndex((p) => p.id === parentUpdateMatch[1]);
     if (idx < 0) throw new Error('Parent / tuteur introuvable.');
     const existing = db.parents[idx];
@@ -332,7 +374,7 @@ export async function handleLocalApiRequest<T>(
 
   // --- STUDENTS ---
   if (method === 'POST' && path === '/api/students') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<
       Partial<Student> & {
         newParent?: {
@@ -349,6 +391,11 @@ export async function handleLocalApiRequest<T>(
     if (!body.firstName || !body.lastName || !body.cycle || !body.program) {
       throw new Error('Champs obligatoires manquants (prénom, nom, cycle, programme).');
     }
+
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const selectedClass = body.classId ? db.classes.find((c) => c.id === body.classId) : undefined;
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId || selectedClass?.siteId);
+    assertActorScope(actor, targetSiteId, normalizedCycle);
 
     let parentId = body.parentId;
     if (!parentId && body.newParent?.fullName) {
@@ -384,6 +431,7 @@ export async function handleLocalApiRequest<T>(
 
     const student: Student = {
       id: `stu-${Date.now()}`,
+      siteId: targetSiteId,
       cardId,
       cardStatus: 'active',
       replacedCardIds: [],
@@ -393,7 +441,7 @@ export async function handleLocalApiRequest<T>(
       birthPlace: (body.birthPlace || 'Pointe-Noire').trim(),
       gender: body.gender === 'F' ? 'F' : 'M',
       photoUrl: autoPhoto,
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       classId: body.classId || null,
       parentId,
@@ -410,6 +458,7 @@ export async function handleLocalApiRequest<T>(
 
     const notification: PaymentNotification = {
       id: `notif-${Date.now()}`,
+      siteId: targetSiteId,
       studentId: student.id,
       studentName: `${student.firstName} ${student.lastName}`,
       cardId: student.cardId,
@@ -427,7 +476,8 @@ export async function handleLocalApiRequest<T>(
       'Inscription élève',
       'Élève',
       student.cardId,
-      `Inscription de ${student.firstName} ${student.lastName} (${student.cycle} · ${student.program}). Notification envoyée à la Caisse.`
+      `Inscription de ${student.firstName} ${student.lastName} (${student.cycle} · ${student.program}). Notification envoyée à la Caisse.`,
+      targetSiteId
     );
     await saveLocalDatabase(db);
     return { student, notification } as T;
@@ -435,12 +485,15 @@ export async function handleLocalApiRequest<T>(
 
   const stuUpdateMatch = path.match(/^\/api\/students\/([^/]+)$/);
   if (method === 'PUT' && stuUpdateMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const id = stuUpdateMatch[1];
     const idx = db.students.findIndex((s) => s.id === id);
     if (idx < 0) throw new Error('Élève introuvable.');
     const existing = db.students[idx];
+    assertActorScope(actor, existing.siteId || 'site-1', existing.cycle);
     const updates = parseBody<Partial<Student>>(options);
+    const nextCycle = updates.cycle ? normalizeSchoolCycle(updates.cycle) : existing.cycle;
+    assertActorScope(actor, existing.siteId || 'site-1', nextCycle);
     db.students[idx] = {
       ...existing,
       firstName: updates.firstName !== undefined ? updates.firstName.trim() : existing.firstName,
@@ -453,7 +506,7 @@ export async function handleLocalApiRequest<T>(
         updates.photoUrl !== undefined && updates.photoUrl !== ''
           ? updates.photoUrl
           : existing.photoUrl,
-      cycle: updates.cycle ?? existing.cycle,
+      cycle: nextCycle,
       program: updates.program ?? existing.program,
       classId: updates.classId !== undefined ? updates.classId : existing.classId,
       parentId: updates.parentId ?? existing.parentId,
@@ -465,7 +518,8 @@ export async function handleLocalApiRequest<T>(
       'Modification dossier élève',
       'Élève',
       existing.cardId,
-      `Mise à jour du dossier de ${db.students[idx].firstName} ${db.students[idx].lastName}.`
+      `Mise à jour du dossier de ${db.students[idx].firstName} ${db.students[idx].lastName}.`,
+      existing.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { student: db.students[idx] } as T;
@@ -473,9 +527,10 @@ export async function handleLocalApiRequest<T>(
 
   const reinscrireMatch = path.match(/^\/api\/students\/([^/]+)\/reinscrire$/);
   if (method === 'POST' && reinscrireMatch && reinscrireMatch[1] !== 'reinscrire-batch') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const student = db.students.find((s) => s.id === reinscrireMatch[1]);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const {
       nextCycle,
       nextProgram,
@@ -596,7 +651,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/students/reinscrire-batch') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { entries, nextAcademicYear, skipUnpaid, notes } = parseBody<{
       entries?: Array<{
         studentId: string;
@@ -626,6 +681,7 @@ export async function handleLocalApiRequest<T>(
     entries.forEach((entry, idx) => {
       const student = db.students.find((s) => s.id === entry.studentId);
       if (!student) return;
+      if (!isWithinActorScope(actor, student.siteId || 'site-1', student.cycle)) return;
 
       const balance = computeStudentBalance(db, student);
       if (skipUnpaid && balance.remaining > 0) {
@@ -719,9 +775,10 @@ export async function handleLocalApiRequest<T>(
 
   const replaceCardMatch = path.match(/^\/api\/students\/([^/]+)\/replace-card$/);
   if (method === 'POST' && replaceCardMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const student = db.students.find((s) => s.id === replaceCardMatch[1]);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const { reason } = parseBody<{ reason?: string }>(options);
     const oldCardId = student.cardId;
     student.replacedCardIds.push(oldCardId);
@@ -735,7 +792,8 @@ export async function handleLocalApiRequest<T>(
       'Remplacement carte scolaire',
       'Carte',
       newCardId,
-      `Ancienne carte ${oldCardId} désactivée (${reason || 'perte'}). Nouvelle carte ${newCardId} attribuée à ${student.firstName} ${student.lastName}.`
+      `Ancienne carte ${oldCardId} désactivée (${reason || 'perte'}). Nouvelle carte ${newCardId} attribuée à ${student.firstName} ${student.lastName}.`,
+      student.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { student, oldCardId, newCardId } as T;
@@ -743,9 +801,10 @@ export async function handleLocalApiRequest<T>(
 
   const cardStatusMatch = path.match(/^\/api\/students\/([^/]+)\/card-status$/);
   if (method === 'POST' && cardStatusMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'surveillant', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'surveillant', 'gestionnaire', 'directeur_unite', 'admin']);
     const student = db.students.find((s) => s.id === cardStatusMatch[1]);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const { cardStatus } = parseBody<{ cardStatus: Student['cardStatus'] }>(options);
     student.cardStatus = cardStatus;
     addAuditLog(
@@ -754,14 +813,15 @@ export async function handleLocalApiRequest<T>(
       'Statut carte scolaire',
       'Carte',
       student.cardId,
-      `Statut de la carte ${student.cardId} passé à "${cardStatus}".`
+      `Statut de la carte ${student.cardId} passé à "${cardStatus}".`,
+      student.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { student } as T;
   }
 
   if (method === 'POST' && path === '/api/fee-grid/bulk-update') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<{
       mode?: 'adjust' | 'direct';
       targetIds?: string[];
@@ -789,6 +849,7 @@ export async function handleLocalApiRequest<T>(
       for (const patch of items) {
         const idx = db.feeGrid.findIndex((f) => f.id === patch.id);
         if (idx < 0) continue;
+        if (!isWithinActorScope(actor, db.feeGrid[idx].siteId || 'site-1', db.feeGrid[idx].cycle)) continue;
         const reg = Math.max(0, Math.round(Number(patch.registrationFee ?? db.feeGrid[idx].registrationFee)));
         const tui = Math.max(0, Math.round(Number(patch.annualTuition ?? db.feeGrid[idx].annualTuition)));
         const nextInst =
@@ -831,6 +892,7 @@ export async function handleLocalApiRequest<T>(
 
     db.feeGrid = db.feeGrid.map((fee) => {
       if (targetSet && !targetSet.has(fee.id)) return fee;
+      if (!isWithinActorScope(actor, fee.siteId || 'site-1', fee.cycle)) return fee;
       const adjusted = computeAdjustedFeeItem(fee, {
         adjustType,
         registrationDelta,
@@ -864,16 +926,19 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/fee-grid') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<Partial<FeeGridItem>>(options);
     const classId = body.classId || null;
     let className: string | undefined;
-    let cycle = body.cycle;
+    let cycle = body.cycle ? normalizeSchoolCycle(body.cycle) : undefined;
     let program = body.program;
+    let targetSiteId = resolveTargetSiteId(actor, body.siteId);
 
     if (classId) {
       const cls = db.classes.find((c) => c.id === classId);
       if (!cls) throw new Error('Classe sélectionnée introuvable.');
+      targetSiteId = cls.siteId || targetSiteId;
+      assertActorScope(actor, targetSiteId, cls.cycle);
       if (db.feeGrid.some((f) => f.classId === classId)) {
         throw new Error(`Un tarif est déjà défini pour la classe ${cls.name}.`);
       }
@@ -884,8 +949,9 @@ export async function handleLocalApiRequest<T>(
       if (!cycle || !program) {
         throw new Error('La classe ou le couple cycle/programme est requis.');
       }
-      if (db.feeGrid.some((f) => !f.classId && f.cycle === cycle && f.program === program)) {
-        throw new Error(`Un barème par défaut existe déjà pour ${cycle} (${program}).`);
+      assertActorScope(actor, targetSiteId, cycle);
+      if (db.feeGrid.some((f) => !f.classId && (f.siteId || 'site-1') === targetSiteId && f.cycle === cycle && f.program === program)) {
+        throw new Error(`Un barème par défaut existe déjà pour ${cycle} (${program}) sur ce site.`);
       }
     }
 
@@ -903,6 +969,7 @@ export async function handleLocalApiRequest<T>(
     const now = new Date().toISOString();
     const created: FeeGridItem = {
       id: classId ? `fee-${classId}` : `fee-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      siteId: targetSiteId,
       classId,
       className,
       cycle: cycle!,
@@ -925,7 +992,8 @@ export async function handleLocalApiRequest<T>(
       'Création formule tarifaire',
       'Tarifs',
       created.id,
-      `Nouveau tarif ${scopeLabel} : Total ${(created.registrationFee + created.annualTuition).toLocaleString('fr-FR')} FCFA.`
+      `Nouveau tarif ${scopeLabel} : Total ${(created.registrationFee + created.annualTuition).toLocaleString('fr-FR')} FCFA.`,
+      targetSiteId
     );
     await saveLocalDatabase(db);
     return { feeGridItem: created } as T;
@@ -933,20 +1001,23 @@ export async function handleLocalApiRequest<T>(
 
   const feeGridMatch = path.match(/^\/api\/fee-grid\/([^/]+)$/);
   if (method === 'PUT' && feeGridMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.feeGrid.findIndex((f) => f.id === feeGridMatch[1]);
     if (idx < 0) throw new Error('Grille tarifaire introuvable.');
     const existing = db.feeGrid[idx];
+    const existingSite = existing.siteId || 'site-1';
+    assertActorScope(actor, existingSite, existing.cycle);
     const body = parseBody<Partial<FeeGridItem>>(options);
 
     const nextClassId = body.classId !== undefined ? body.classId || null : existing.classId || null;
     let nextClassName = existing.className;
-    let nextCycle = body.cycle || existing.cycle;
+    let nextCycle = body.cycle ? normalizeSchoolCycle(body.cycle) : existing.cycle;
     let nextProgram = body.program || existing.program;
 
     if (nextClassId) {
       const cls = db.classes.find((c) => c.id === nextClassId);
       if (!cls) throw new Error('Classe sélectionnée introuvable.');
+      assertActorScope(actor, cls.siteId || existingSite, cls.cycle);
       if (db.feeGrid.some((f, i) => i !== idx && f.classId === nextClassId)) {
         throw new Error(`Un tarif spécifique existe déjà pour la classe ${cls.name}.`);
       }
@@ -955,12 +1026,13 @@ export async function handleLocalApiRequest<T>(
       nextProgram = cls.program;
     } else {
       nextClassName = undefined;
+      assertActorScope(actor, existingSite, nextCycle);
       if (
         db.feeGrid.some(
-          (f, i) => i !== idx && !f.classId && f.cycle === nextCycle && f.program === nextProgram
+          (f, i) => i !== idx && !f.classId && (f.siteId || 'site-1') === existingSite && f.cycle === nextCycle && f.program === nextProgram
         )
       ) {
-        throw new Error(`Un barème par défaut existe déjà pour ${nextCycle} (${nextProgram}).`);
+        throw new Error(`Un barème par défaut existe déjà pour ${nextCycle} (${nextProgram}) sur ce site.`);
       }
     }
 
@@ -983,6 +1055,7 @@ export async function handleLocalApiRequest<T>(
     const now = new Date().toISOString();
     db.feeGrid[idx] = {
       ...existing,
+      siteId: existingSite,
       classId: nextClassId,
       className: nextClassName,
       cycle: nextCycle,
@@ -1002,25 +1075,29 @@ export async function handleLocalApiRequest<T>(
       'Modification grille tarifaire',
       'Tarifs',
       db.feeGrid[idx].id,
-      `${scopeLabel} : Inscription ${db.feeGrid[idx].registrationFee.toLocaleString('fr-FR')} FCFA, Scolarité ${db.feeGrid[idx].annualTuition.toLocaleString('fr-FR')} FCFA (${db.feeGrid[idx].installments.length} tranches).`
+      `${scopeLabel} : Inscription ${db.feeGrid[idx].registrationFee.toLocaleString('fr-FR')} FCFA, Scolarité ${db.feeGrid[idx].annualTuition.toLocaleString('fr-FR')} FCFA (${db.feeGrid[idx].installments.length} tranches).`,
+      existingSite
     );
     await saveLocalDatabase(db);
     return { feeGridItem: db.feeGrid[idx] } as T;
   }
 
   if (method === 'DELETE' && feeGridMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.feeGrid.findIndex((f) => f.id === feeGridMatch[1]);
     if (idx < 0) throw new Error('Grille tarifaire introuvable.');
     if (db.feeGrid.length <= 1) {
       throw new Error('Au moins une formule tarifaire doit rester active.');
     }
     const target = db.feeGrid[idx];
+    const targetSite = target.siteId || 'site-1';
+    assertActorScope(actor, targetSite, target.cycle);
     const activeStudentsUsing = target.classId
       ? db.students.filter((s) => s.status !== 'archive' && s.classId === target.classId)
       : db.students.filter(
           (s) =>
             s.status !== 'archive' &&
+            (s.siteId || 'site-1') === targetSite &&
             s.cycle === target.cycle &&
             s.program === target.program &&
             (!s.classId || !db.feeGrid.some((f) => f.classId === s.classId))
@@ -1037,7 +1114,8 @@ export async function handleLocalApiRequest<T>(
       'Suppression formule tarifaire',
       'Tarifs',
       target.id,
-      `Formule supprimée : ${target.className ? `${target.className} (${target.cycle})` : `${target.cycle} (${target.program})`}.`
+      `Formule supprimée : ${target.className ? `${target.className} (${target.cycle})` : `${target.cycle} (${target.program})`}.`,
+      targetSite
     );
     await saveLocalDatabase(db);
     return { deletedId: target.id } as T;
@@ -1045,7 +1123,7 @@ export async function handleLocalApiRequest<T>(
 
   // --- CAISSE ---
   if (method === 'POST' && path === '/api/payments') {
-    const actor = assertRole(db, session, ['caisse', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentId, amountPaid, method: payMethod, trancheLabel, notes, notificationId } =
       parseBody<{
         studentId: string;
@@ -1057,6 +1135,7 @@ export async function handleLocalApiRequest<T>(
       }>(options);
     const student = db.students.find((s) => s.id === studentId);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     if (!amountPaid || amountPaid <= 0) {
       throw new Error('Le montant encaissé doit être supérieur à 0 FCFA.');
     }
@@ -1065,6 +1144,7 @@ export async function handleLocalApiRequest<T>(
     const receiptNumber = `REC-2026-${String(db.counters.receiptSeq).padStart(4, '0')}`;
     const payment: Payment = {
       id: `pay-${Date.now()}`,
+      siteId: student.siteId || 'site-1',
       receiptNumber,
       studentId: student.id,
       amountPaid: Number(amountPaid),
@@ -1093,7 +1173,8 @@ export async function handleLocalApiRequest<T>(
       'Encaissement scolarité',
       'Reçu',
       receiptNumber,
-      `${amountPaid} FCFA encaissés pour ${student.firstName} ${student.lastName} (${student.cardId}). Solde restant : ${bal.remaining} FCFA.`
+      `${amountPaid} FCFA encaissés pour ${student.firstName} ${student.lastName} (${student.cardId}). Solde restant : ${bal.remaining} FCFA.`,
+      student.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { payment, balance: bal } as T;
@@ -1101,7 +1182,7 @@ export async function handleLocalApiRequest<T>(
 
   // --- RECOUVREMENT: RELANCES, WHATSAPP / EMAIL & MORATOIRES ---
   if (method === 'POST' && path === '/api/recouvrement/reminders') {
-    const actor = assertRole(db, session, ['caisse', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentId, channel, status, promisedDate, notes } = parseBody<{
       studentId?: string;
       channel?: ReminderChannel;
@@ -1112,6 +1193,7 @@ export async function handleLocalApiRequest<T>(
 
     const student = db.students.find((s) => s.id === studentId);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const cleanNotes = (notes || '').trim();
     if (!cleanNotes) {
       throw new Error('Veuillez saisir un compte rendu ou motif pour la relance.');
@@ -1209,7 +1291,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/recouvrement/send-message') {
-    const actor = assertRole(db, session, ['caisse', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentId, channel, customMessage, status } = parseBody<{
       studentId?: string;
       channel?: 'whatsapp' | 'email' | 'whatsapp_et_email';
@@ -1219,6 +1301,7 @@ export async function handleLocalApiRequest<T>(
 
     const student = db.students.find((s) => s.id === studentId);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
 
     const parent = db.parents.find((p) => p.id === student.parentId);
     const phone = (parent?.whatsappPhone || parent?.phone || '').trim();
@@ -1323,15 +1406,23 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/recouvrement/run-auto') {
-    const actor = assertRole(db, session, ['caisse', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentIds } = parseBody<{ studentIds?: string[] }>(options);
-    const result = runAutomaticOverdueNotifications(db, actor, { studentIds });
+    const scopedStudentIds = Array.isArray(studentIds) && studentIds.length > 0
+      ? studentIds.filter((id) => {
+          const s = db.students.find((stu) => stu.id === id);
+          return s ? isWithinActorScope(actor, s.siteId || 'site-1', s.cycle) : false;
+        })
+      : db.students
+          .filter((s) => isWithinActorScope(actor, s.siteId || 'site-1', s.cycle))
+          .map((s) => s.id);
+    const result = runAutomaticOverdueNotifications(db, actor, { studentIds: scopedStudentIds });
     await saveLocalDatabase(db);
     return result as T;
   }
 
   if (method === 'PUT' && path === '/api/recouvrement/automation-settings') {
-    const actor = assertRole(db, session, ['caisse', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['caisse', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<Partial<CollectionAutomationSettings>>(options);
     const current = db.settings.collectionAutomation || getDefaultCollectionAutomation();
     const validChannels: CollectionAutomationSettings['primaryChannel'][] = [
@@ -1378,17 +1469,21 @@ export async function handleLocalApiRequest<T>(
 
   // --- SECRETARIAT ---
   if (method === 'POST' && path === '/api/classes') {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<
       Partial<SchoolClass> & { registrationFee?: number; annualTuition?: number }
     >(options);
     if (!body.name || !body.cycle || !body.program) {
       throw new Error('Nom, cycle et programme requis.');
     }
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    assertActorScope(actor, targetSiteId, normalizedCycle);
     const cls: SchoolClass = {
       id: `cls-${Date.now()}`,
+      siteId: targetSiteId,
       name: body.name.trim(),
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       room: (body.room || 'Salle à affecter').trim(),
       capacity: Number(body.capacity) || 30,
@@ -1396,7 +1491,7 @@ export async function handleLocalApiRequest<T>(
     };
     db.classes.push(cls);
 
-    const baseFee = resolveFeeGridItem(db, { cycle: cls.cycle, program: cls.program });
+    const baseFee = resolveFeeGridItem(db, { siteId: targetSiteId, cycle: cls.cycle, program: cls.program });
     const regFee =
       body.registrationFee !== undefined && Number(body.registrationFee) >= 0
         ? Math.round(Number(body.registrationFee))
@@ -1407,6 +1502,7 @@ export async function handleLocalApiRequest<T>(
         : baseFee?.annualTuition ?? 270000;
     const classFee: FeeGridItem = {
       id: `fee-${cls.id}`,
+      siteId: targetSiteId,
       classId: cls.id,
       className: cls.name,
       cycle: cls.cycle,
@@ -1425,23 +1521,28 @@ export async function handleLocalApiRequest<T>(
       'Création classe',
       'Classe',
       cls.id,
-      `${cls.name} (${cls.cycle} · ${cls.program}) — Tarif classe : ${(regFee + annualTuition).toLocaleString('fr-FR')} FCFA`
+      `${cls.name} (${cls.cycle} · ${cls.program}) — Tarif classe : ${(regFee + annualTuition).toLocaleString('fr-FR')} FCFA`,
+      targetSiteId
     );
     await saveLocalDatabase(db);
     return { schoolClass: cls, feeGridItem: classFee } as T;
   }
 
   if (method === 'POST' && path === '/api/subjects') {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<Partial<Subject>>(options);
     if (!body.name || !body.cycle || !body.program || !body.coefficient) {
       throw new Error('Matière, cycle, programme et coefficient requis.');
     }
+    const normalizedCycle = normalizeSchoolCycle(body.cycle);
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    assertActorScope(actor, targetSiteId, normalizedCycle);
     const subject: Subject = {
       id: `sub-${Date.now()}`,
+      siteId: targetSiteId,
       code: (body.code || body.name.slice(0, 3)).toUpperCase(),
       name: body.name.trim(),
-      cycle: body.cycle,
+      cycle: normalizedCycle,
       program: body.program,
       coefficient: Number(body.coefficient),
       teacherName: (body.teacherName || 'À désigner').trim(),
@@ -1453,7 +1554,8 @@ export async function handleLocalApiRequest<T>(
       'Ajout matière',
       'Matière',
       subject.code,
-      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle}`
+      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle}`,
+      targetSiteId
     );
     await saveLocalDatabase(db);
     return { subject } as T;
@@ -1461,28 +1563,33 @@ export async function handleLocalApiRequest<T>(
 
   const subjectMatch = path.match(/^\/api\/subjects\/([^/]+)$/);
   if (method === 'PUT' && subjectMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const subject = db.subjects.find((s) => s.id === subjectMatch[1]);
     if (!subject) throw new Error('Matière introuvable.');
+    const subjectSite = subject.siteId || 'site-1';
+    assertActorScope(actor, subjectSite, subject.cycle);
     const body = parseBody<Partial<Subject>>(options);
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const coeff = Number(body.coefficient);
+    const nextCycle = body.cycle ? normalizeSchoolCycle(body.cycle) : subject.cycle;
     if (!name || !body.cycle || !body.program || !Number.isFinite(coeff) || coeff < 1 || coeff > 20) {
       throw new Error('Intitulé, cycle, programme et coefficient (1 à 20) valides requis.');
     }
+    assertActorScope(actor, subjectSite, nextCycle);
     const prevCycle = subject.cycle;
     const prevProgram = subject.program;
     const codeRaw = typeof body.code === 'string' && body.code.trim() ? body.code.trim() : name.slice(0, 3);
     subject.code = codeRaw.toUpperCase();
     subject.name = name;
-    subject.cycle = body.cycle;
+    subject.cycle = nextCycle;
     subject.program = body.program;
     subject.coefficient = coeff;
     subject.teacherName = (typeof body.teacherName === 'string' && body.teacherName.trim() ? body.teacherName : 'À désigner').trim();
 
     for (const period of db.periods) {
-      if (period.status !== 'ouvert') continue;
+      if (period.status !== 'ouvert' || (period.siteId || 'site-1') !== subjectSite) continue;
       for (const cls of db.classes) {
+        if ((cls.siteId || 'site-1') !== subjectSite) continue;
         if (
           (cls.cycle === prevCycle && cls.program === prevProgram) ||
           (cls.cycle === subject.cycle && cls.program === subject.program)
@@ -1498,17 +1605,20 @@ export async function handleLocalApiRequest<T>(
       'Modification matière',
       'Matière',
       subject.code,
-      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle} (${subject.program})`
+      `${subject.name} (Coeff ${subject.coefficient}) · ${subject.cycle} (${subject.program})`,
+      subjectSite
     );
     await saveLocalDatabase(db);
     return { subject } as T;
   }
 
   if (method === 'DELETE' && subjectMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.subjects.findIndex((s) => s.id === subjectMatch[1]);
     if (idx === -1) throw new Error('Matière introuvable.');
     const subject = db.subjects[idx];
+    const subjectSite = subject.siteId || 'site-1';
+    assertActorScope(actor, subjectSite, subject.cycle);
     if (db.grades.some((g) => g.subjectId === subject.id)) {
       throw new Error('Suppression impossible : des notes sont déjà enregistrées pour cette matière.');
     }
@@ -1519,7 +1629,8 @@ export async function handleLocalApiRequest<T>(
       'Suppression matière',
       'Matière',
       subject.code,
-      `${subject.name} (${subject.cycle} · ${subject.program}) supprimée.`
+      `${subject.name} (${subject.cycle} · ${subject.program}) supprimée.`,
+      subjectSite
     );
     await saveLocalDatabase(db);
     return { ok: true } as T;
@@ -1527,15 +1638,19 @@ export async function handleLocalApiRequest<T>(
 
   const togglePeriodMatch = path.match(/^\/api\/periods\/([^/]+)\/toggle-lock$/);
   if (method === 'POST' && togglePeriodMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const period = db.periods.find((p) => p.id === togglePeriodMatch[1]);
     if (!period) throw new Error('Période introuvable.');
+    const periodSite = period.siteId || 'site-1';
+    assertActorScope(actor, periodSite, null);
     period.status = period.status === 'ouvert' ? 'verrouille' : 'ouvert';
     if (period.status === 'verrouille') {
       period.validatedAt = new Date().toISOString();
       period.validatedBy = actor.fullName;
       for (const cls of db.classes) {
-        recalculateClassBulletins(db, cls.id, period.id);
+        if ((cls.siteId || 'site-1') === periodSite) {
+          recalculateClassBulletins(db, cls.id, period.id);
+        }
       }
     }
     addAuditLog(
@@ -1544,14 +1659,15 @@ export async function handleLocalApiRequest<T>(
       period.status === 'verrouille' ? 'Verrouillage période' : 'Déverrouillage période',
       'Période',
       period.id,
-      `${period.label} passé au statut "${period.status}".`
+      `${period.label} passé au statut "${period.status}".`,
+      periodSite
     );
     await saveLocalDatabase(db);
     return { period } as T;
   }
 
   if (method === 'POST' && path === '/api/grades') {
-    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentId, subjectId, periodId, values, teacherAppreciation, overrideReason } =
       parseBody<{
         studentId: string;
@@ -1563,6 +1679,7 @@ export async function handleLocalApiRequest<T>(
       }>(options);
     const student = db.students.find((s) => s.id === studentId);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const subject = db.subjects.find((sub) => sub.id === subjectId);
     if (!subject) throw new Error('Matière introuvable.');
     const period = db.periods.find((p) => p.id === periodId);
@@ -1636,7 +1753,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/grades/batch') {
-    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const { periodId, entries, overrideReason } = parseBody<{
       periodId: string;
       overrideReason?: string;
@@ -1663,6 +1780,8 @@ export async function handleLocalApiRequest<T>(
     }> = [];
 
     for (const item of entries) {
+      const stuCheck = db.students.find((s) => s.id === item.studentId);
+      if (stuCheck) assertActorScope(actor, stuCheck.siteId || 'site-1', stuCheck.cycle);
       const cleanValues = (item.values || []).map(Number).filter((v) => !Number.isNaN(v));
       if (cleanValues.length === 0) continue;
       for (const v of cleanValues) {
@@ -1762,7 +1881,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/grades/validate-batch') {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const { gradeIds, decision, reason } = parseBody<{
       gradeIds: string[];
       decision: 'valide' | 'rejete';
@@ -1789,13 +1908,14 @@ export async function handleLocalApiRequest<T>(
 
     for (const grade of db.grades) {
       if (!idSet.has(grade.id)) continue;
+      const stu = db.students.find((s) => s.id === grade.studentId);
+      if (stu && !isWithinActorScope(actor, stu.siteId || 'site-1', stu.cycle)) continue;
       grade.validationStatus = decision;
       grade.validatedAt = now;
       grade.validatedBy = actor.fullName;
       grade.rejectionReason = decision === 'rejete' ? cleanReason : null;
       updatedGrades.push(grade);
 
-      const stu = db.students.find((s) => s.id === grade.studentId);
       if (stu?.classId) {
         impactedPairs.add(`${stu.classId}::${grade.periodId}`);
       }
@@ -1825,9 +1945,11 @@ export async function handleLocalApiRequest<T>(
 
   const validateGradeMatch = path.match(/^\/api\/grades\/([^/]+)\/validate$/);
   if (method === 'POST' && validateGradeMatch) {
-    const actor = assertRole(db, session, ['scolarite', 'admin']);
+    const actor = assertRole(db, session, ['scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const grade = db.grades.find((g) => g.id === validateGradeMatch[1]);
     if (!grade) throw new Error('Note introuvable.');
+    const stuScope = db.students.find((s) => s.id === grade.studentId);
+    if (stuScope) assertActorScope(actor, stuScope.siteId || 'site-1', stuScope.cycle);
 
     const { decision, reason } = parseBody<{
       decision: 'valide' | 'rejete';
@@ -1873,7 +1995,7 @@ export async function handleLocalApiRequest<T>(
 
   const deleteGradeMatch = path.match(/^\/api\/grades\/([^/]+)$/);
   if (method === 'DELETE' && deleteGradeMatch) {
-    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'scolarite', 'admin']);
+    const actor = assertRole(db, session, ['enseignant', 'secretariat', 'scolarite', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.grades.findIndex((g) => g.id === deleteGradeMatch[1]);
     if (idx < 0) throw new Error('Note introuvable.');
     const existing = db.grades[idx];
@@ -1887,6 +2009,7 @@ export async function handleLocalApiRequest<T>(
       throw new Error('Période verrouillée : un motif est obligatoire pour supprimer une note (RG-08).');
     }
     const stu = db.students.find((s) => s.id === existing.studentId);
+    if (stu) assertActorScope(actor, stu.siteId || 'site-1', stu.cycle);
     const sub = db.subjects.find((s) => s.id === existing.subjectId);
     db.grades.splice(idx, 1);
     if (stu?.classId) {
@@ -1905,8 +2028,10 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/bulletins/recalculate') {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const { classId, periodId } = parseBody<{ classId: string; periodId: string }>(options);
+    const cls = db.classes.find((c) => c.id === classId);
+    if (cls) assertActorScope(actor, cls.siteId || 'site-1', cls.cycle);
     const bulletins = recalculateClassBulletins(db, classId, periodId);
     addAuditLog(
       db,
@@ -1914,7 +2039,8 @@ export async function handleLocalApiRequest<T>(
       'Calcul des bulletins',
       'Classe',
       classId,
-      `Recalcul des moyennes, rangs et mentions pour la période ${periodId} (${bulletins.length} bulletins).`
+      `Recalcul des moyennes, rangs et mentions pour la période ${periodId} (${bulletins.length} bulletins).`,
+      cls?.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { bulletins } as T;
@@ -1922,9 +2048,11 @@ export async function handleLocalApiRequest<T>(
 
   const deliveryMatch = path.match(/^\/api\/bulletins\/([^/]+)\/delivery$/);
   if (method === 'POST' && deliveryMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const bulletin = db.bulletins.find((b) => b.id === deliveryMatch[1]);
     if (!bulletin) throw new Error('Bulletin introuvable.');
+    const stuCheck = db.students.find((s) => s.id === bulletin.studentId);
+    if (stuCheck) assertActorScope(actor, stuCheck.siteId || 'site-1', stuCheck.cycle);
     const { deliveryStatus, receivedBy, appreciation } = parseBody<{
       deliveryStatus: 'a_editer' | 'valide' | 'imprime' | 'remis';
       receivedBy?: string;
@@ -1963,7 +2091,7 @@ export async function handleLocalApiRequest<T>(
 
   // --- SURVEILLANCE ---
   if (method === 'POST' && path === '/api/pointages/scan') {
-    const actor = assertRole(db, session, ['surveillant', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['surveillant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const { cardId, manualType, status, reason } = parseBody<{
       cardId: string;
       manualType?: 'entree' | 'sortie';
@@ -1977,6 +2105,7 @@ export async function handleLocalApiRequest<T>(
     if (!student) {
       throw new Error(`Carte inconnue (${normalized}). Aucun élève enregistré avec cet identifiant.`);
     }
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     if (student.cardStatus !== 'active' || student.replacedCardIds.includes(normalized)) {
       throw new Error(
         `Alerte sécurité : la carte ${normalized} de ${student.firstName} ${student.lastName} est ${student.replacedCardIds.includes(normalized) ? 'remplacée/obsolète' : student.cardStatus}.`
@@ -2019,7 +2148,8 @@ export async function handleLocalApiRequest<T>(
         'Correction manuelle pointage',
         'Pointage',
         entry.id,
-        `Sens forcé à "${finalType}" pour ${student.firstName} ${student.lastName}. Motif : ${reason || 'non précisé'}`
+        `Sens forcé à "${finalType}" pour ${student.firstName} ${student.lastName}. Motif : ${reason || 'non précisé'}`,
+        student.siteId || 'site-1'
       );
     }
     await saveLocalDatabase(db);
@@ -2027,7 +2157,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/pointages/absence') {
-    const actor = assertRole(db, session, ['surveillant', 'secretariat', 'admin']);
+    const actor = assertRole(db, session, ['surveillant', 'secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const { studentId, status, reason, dateStr } = parseBody<{
       studentId: string;
       status: 'absence' | 'retard';
@@ -2036,6 +2166,7 @@ export async function handleLocalApiRequest<T>(
     }>(options);
     const student = db.students.find((s) => s.id === studentId);
     if (!student) throw new Error('Élève introuvable.');
+    assertActorScope(actor, student.siteId || 'site-1', student.cycle);
     const now = new Date();
     const targetDate =
       dateStr ||
@@ -2061,14 +2192,15 @@ export async function handleLocalApiRequest<T>(
       `Signalement ${status}`,
       'Pointage',
       entry.id,
-      `${student.firstName} ${student.lastName} (${targetDate}) : ${reason}`
+      `${student.firstName} ${student.lastName} (${targetDate}) : ${reason}`,
+      student.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { log: entry } as T;
   }
 
   if (method === 'POST' && path === '/api/pointages/sync') {
-    const actor = assertRole(db, session, ['surveillant', 'admin']);
+    const actor = assertRole(db, session, ['surveillant', 'gestionnaire', 'directeur_unite', 'admin']);
     const { queuedLogs } = parseBody<{
       queuedLogs: Array<{
         cardId: string;
@@ -2087,7 +2219,7 @@ export async function handleLocalApiRequest<T>(
       const stu = db.students.find(
         (s) => s.cardId.toUpperCase() === q.cardId.trim().toUpperCase()
       );
-      if (!stu || stu.cardStatus !== 'active') continue;
+      if (!stu || stu.cardStatus !== 'active' || !isWithinActorScope(actor, stu.siteId || 'site-1', stu.cycle)) continue;
       db.attendanceLogs.push({
         id: `att-sync-${Date.now()}-${syncedCount}`,
         studentId: stu.id,
@@ -2135,13 +2267,23 @@ export async function handleLocalApiRequest<T>(
 
   if (method === 'POST' && path === '/api/admin/users') {
     const actor = assertRole(db, session, ['admin']);
-    const { username, fullName, role, password } = parseBody<Partial<UserAccount>>(options);
+    const { username, fullName, role, password, siteId, allowedUnits, poleTitle } =
+      parseBody<Partial<UserAccount>>(options);
     if (!username || !fullName || !role || !password) {
       throw new Error('Tous les champs sont obligatoires.');
     }
     if (db.users.some((u) => u.username.toLowerCase() === username.trim().toLowerCase())) {
       throw new Error('Cet identifiant existe déjà.');
     }
+    const resolvedSite: SiteId | 'all' =
+      role === 'admin' || role === 'direction'
+        ? siteId || 'all'
+        : siteId === 'site-2'
+          ? 'site-2'
+          : 'site-1';
+    const validUnits: TrainingUnit[] = Array.isArray(allowedUnits) && allowedUnits.length > 0
+      ? allowedUnits.filter((u): u is TrainingUnit => ALL_TRAINING_UNITS.includes(u as TrainingUnit))
+      : getDefaultScopeForRole(role).allowedUnits;
     const newUser: UserAccount = {
       id: `usr-${Date.now()}`,
       username: username.trim().toLowerCase(),
@@ -2150,6 +2292,9 @@ export async function handleLocalApiRequest<T>(
       password,
       active: true,
       lastLogin: null,
+      siteId: resolvedSite,
+      allowedUnits: validUnits,
+      poleTitle: (poleTitle || '').trim() || undefined,
     };
     db.users.push(newUser);
     addAuditLog(
@@ -2158,11 +2303,88 @@ export async function handleLocalApiRequest<T>(
       'Création compte utilisateur',
       'Utilisateur',
       newUser.username,
-      `${newUser.fullName} (${newUser.role})`
+      `${newUser.fullName} (${newUser.role}) · ${resolvedSite} · Unités : ${validUnits.join(', ')}`,
+      resolvedSite !== 'all' ? resolvedSite : undefined
     );
     await saveLocalDatabase(db);
     const { password: _p, ...safeUser } = newUser;
     return { user: safeUser } as T;
+  }
+
+  const updateUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+  if (method === 'PUT' && updateUserMatch) {
+    const actor = assertRole(db, session, ['admin']);
+    const idx = db.users.findIndex((u) => u.id === updateUserMatch[1]);
+    if (idx < 0) throw new Error('Utilisateur introuvable.');
+    const existing = db.users[idx];
+    const body = parseBody<Partial<UserAccount>>(options);
+    const nextRole = body.role || existing.role;
+    const nextSite: SiteId | 'all' =
+      nextRole === 'admin' || nextRole === 'direction'
+        ? body.siteId || 'all'
+        : body.siteId === 'site-2'
+          ? 'site-2'
+          : body.siteId === 'site-1'
+            ? 'site-1'
+            : existing.siteId && existing.siteId !== 'all'
+              ? existing.siteId
+              : 'site-1';
+    const nextUnits: TrainingUnit[] =
+      Array.isArray(body.allowedUnits) && body.allowedUnits.length > 0
+        ? body.allowedUnits.filter((u): u is TrainingUnit => ALL_TRAINING_UNITS.includes(u as TrainingUnit))
+        : existing.allowedUnits || getDefaultScopeForRole(nextRole).allowedUnits;
+    db.users[idx] = {
+      ...existing,
+      fullName: body.fullName !== undefined ? body.fullName.trim() : existing.fullName,
+      role: nextRole,
+      siteId: nextSite,
+      allowedUnits: nextUnits,
+      poleTitle: body.poleTitle !== undefined ? body.poleTitle.trim() : existing.poleTitle,
+      password: body.password && body.password.trim() ? body.password.trim() : existing.password,
+    };
+    addAuditLog(
+      db,
+      actor,
+      'Mise à jour périmètre compte',
+      'Utilisateur',
+      existing.username,
+      `${db.users[idx].fullName} (${nextRole}) · ${nextSite} · Unités : ${nextUnits.join(', ')}`,
+      nextSite !== 'all' ? nextSite : undefined
+    );
+    await saveLocalDatabase(db);
+    const { password: _p, ...safeUser } = db.users[idx];
+    return { user: safeUser } as T;
+  }
+
+  const updateSiteMatch = path.match(/^\/api\/admin\/sites\/([^/]+)$/);
+  if (method === 'PUT' && updateSiteMatch) {
+    const actor = assertRole(db, session, ['admin']);
+    db.sites = db.sites && db.sites.length > 0 ? db.sites : getDefaultSites();
+    const idx = db.sites.findIndex((s) => s.id === updateSiteMatch[1]);
+    if (idx < 0) throw new Error('Site scolaire introuvable.');
+    const body = parseBody<Partial<SchoolSite>>(options);
+    const existing = db.sites[idx];
+    db.sites[idx] = {
+      ...existing,
+      name: body.name !== undefined && body.name.trim() ? body.name.trim() : existing.name,
+      code: body.code !== undefined && body.code.trim() ? body.code.trim().toUpperCase() : existing.code,
+      shortName: body.shortName !== undefined && body.shortName.trim() ? body.shortName.trim() : existing.shortName,
+      address: body.address !== undefined ? body.address.trim() : existing.address,
+      phone: body.phone !== undefined ? body.phone.trim() : existing.phone,
+      directorGeneralNote: body.directorGeneralNote !== undefined ? body.directorGeneralNote.trim() : existing.directorGeneralNote,
+      active: typeof body.active === 'boolean' ? body.active : existing.active,
+    };
+    addAuditLog(
+      db,
+      actor,
+      'Mise à jour site scolaire',
+      'Site',
+      existing.id,
+      `${db.sites[idx].name} (${db.sites[idx].code}) mis à jour.`,
+      existing.id
+    );
+    await saveLocalDatabase(db);
+    return { site: db.sites[idx] } as T;
   }
 
   const toggleUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/toggle$/);
@@ -2264,7 +2486,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/admin/archives/import-excel') {
-    const actor = assertRole(db, session, ['admin', 'secretariat', 'caisse', 'scolarite']);
+    const actor = assertRole(db, session, ['admin', 'secretariat', 'caisse', 'scolarite', 'gestionnaire', 'directeur_unite']);
     const { academicYear, sourceFileName, notes, records, teacherRecords, mergeIntoArchiveId } =
       parseBody<{
         academicYear?: string;
@@ -2466,7 +2688,7 @@ export async function handleLocalApiRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/admin/archives/manual') {
-    const actor = assertRole(db, session, ['admin', 'secretariat', 'caisse', 'scolarite']);
+    const actor = assertRole(db, session, ['admin', 'secretariat', 'caisse', 'scolarite', 'gestionnaire', 'directeur_unite']);
     const {
       academicYear,
       notes,
@@ -2655,15 +2877,24 @@ export async function handleLocalApiRequest<T>(
 
   // --- CORPS ENSEIGNANTS ---
   if (method === 'POST' && path === '/api/teachers') {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<Partial<Teacher>>(options);
     if (!body.firstName?.trim() || !body.lastName?.trim() || !body.specialty?.trim()) {
       throw new Error('Prénom, nom et spécialité sont obligatoires.');
+    }
+    const targetSiteId = resolveTargetSiteId(actor, body.siteId);
+    const cycles: Teacher['cycles'] =
+      Array.isArray(body.cycles) && body.cycles.length > 0
+        ? body.cycles.map((c) => normalizeSchoolCycle(c))
+        : ['Collège'];
+    if (!cycles.some((c) => isWithinActorScope(actor, targetSiteId, c))) {
+      throw new Error('Accès refusé : action hors de votre site ou unité de formation autorisée.');
     }
     db.counters.teacherSeq = (db.counters.teacherSeq || db.teachers.length) + 1;
     const matricule = `ENS-26-${String(db.counters.teacherSeq).padStart(3, '0')}`;
     const teacher: Teacher = {
       id: `tch-${Date.now()}`,
+      siteId: targetSiteId,
       matricule,
       firstName: body.firstName.trim(),
       lastName: body.lastName.trim().toUpperCase(),
@@ -2674,7 +2905,7 @@ export async function handleLocalApiRequest<T>(
       photoUrl: body.photoUrl || '',
       specialty: body.specialty.trim(),
       diploma: (body.diploma || 'Licence / Master').trim(),
-      cycles: Array.isArray(body.cycles) && body.cycles.length > 0 ? body.cycles : ['Collège'],
+      cycles,
       programs: Array.isArray(body.programs) && body.programs.length > 0 ? body.programs : ['Congolais'],
       contractType: body.contractType || 'Permanent',
       hourlyRateFcfa: Math.max(0, Number(body.hourlyRateFcfa) || 5500),
@@ -2692,7 +2923,8 @@ export async function handleLocalApiRequest<T>(
       'Ajout enseignant',
       'Corps enseignants',
       teacher.matricule,
-      `${teacher.firstName} ${teacher.lastName} · ${teacher.specialty} (${teacher.hourlyRateFcfa} FCFA/h)`
+      `${teacher.firstName} ${teacher.lastName} · ${teacher.specialty} (${teacher.hourlyRateFcfa} FCFA/h)`,
+      targetSiteId
     );
     await saveLocalDatabase(db);
     return { teacher } as T;
@@ -2700,10 +2932,11 @@ export async function handleLocalApiRequest<T>(
 
   const teacherMatch = path.match(/^\/api\/teachers\/([^/]+)$/);
   if (method === 'PUT' && teacherMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.teachers.findIndex((t) => t.id === teacherMatch[1]);
     if (idx < 0) throw new Error('Enseignant introuvable.');
     const existing = db.teachers[idx];
+    assertActorScope(actor, existing.siteId || 'site-1', null);
     const updates = parseBody<Partial<Teacher>>(options);
     db.teachers[idx] = {
       ...existing,
@@ -2733,16 +2966,18 @@ export async function handleLocalApiRequest<T>(
       'Mise à jour fiche enseignant',
       'Corps enseignants',
       existing.matricule,
-      `${db.teachers[idx].firstName} ${db.teachers[idx].lastName} · Taux ${db.teachers[idx].hourlyRateFcfa} FCFA/h`
+      `${db.teachers[idx].firstName} ${db.teachers[idx].lastName} · Taux ${db.teachers[idx].hourlyRateFcfa} FCFA/h`,
+      existing.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { teacher: db.teachers[idx] } as T;
   }
 
   if (method === 'DELETE' && teacherMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'gestionnaire', 'directeur_unite', 'admin']);
     const target = db.teachers.find((t) => t.id === teacherMatch[1]);
     if (!target) throw new Error('Enseignant introuvable.');
+    assertActorScope(actor, target.siteId || 'site-1', null);
     db.teachers = db.teachers.filter((t) => t.id !== teacherMatch[1]);
     addAuditLog(
       db,
@@ -2750,7 +2985,8 @@ export async function handleLocalApiRequest<T>(
       'Suppression fiche enseignant',
       'Corps enseignants',
       target.matricule,
-      `${target.firstName} ${target.lastName} supprimé du répertoire actif.`
+      `${target.firstName} ${target.lastName} supprimé du répertoire actif.`,
+      target.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { ok: true } as T;
@@ -2758,9 +2994,12 @@ export async function handleLocalApiRequest<T>(
 
   const hourlyRateMatch = path.match(/^\/api\/hourly-rates\/([^/]+)$/);
   if (method === 'PUT' && hourlyRateMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const idx = db.hourlyRates.findIndex((r) => r.id === hourlyRateMatch[1]);
     if (idx < 0) throw new Error('Barème horaire introuvable.');
+    const existingRate = db.hourlyRates[idx];
+    const rateSite = existingRate.siteId || 'site-1';
+    assertActorScope(actor, rateSite, existingRate.cycle);
     const {
       baseHourlyRateFcfa,
       overtimeHourlyRateFcfa,
@@ -2768,26 +3007,26 @@ export async function handleLocalApiRequest<T>(
       applyToMatchingTeachers,
     } = parseBody<Partial<CycleHourlyRate> & { applyToMatchingTeachers?: boolean }>(options);
     const updated: CycleHourlyRate = {
-      ...db.hourlyRates[idx],
+      ...existingRate,
       baseHourlyRateFcfa:
         baseHourlyRateFcfa !== undefined
           ? Math.max(0, Number(baseHourlyRateFcfa))
-          : db.hourlyRates[idx].baseHourlyRateFcfa,
+          : existingRate.baseHourlyRateFcfa,
       overtimeHourlyRateFcfa:
         overtimeHourlyRateFcfa !== undefined
           ? Math.max(0, Number(overtimeHourlyRateFcfa))
-          : db.hourlyRates[idx].overtimeHourlyRateFcfa,
+          : existingRate.overtimeHourlyRateFcfa,
       headTeacherMonthlyBonusFcfa:
         headTeacherMonthlyBonusFcfa !== undefined
           ? Math.max(0, Number(headTeacherMonthlyBonusFcfa))
-          : db.hourlyRates[idx].headTeacherMonthlyBonusFcfa,
+          : existingRate.headTeacherMonthlyBonusFcfa,
     };
     db.hourlyRates[idx] = updated;
 
     let syncedTeachersCount = 0;
     if (applyToMatchingTeachers) {
       db.teachers = db.teachers.map((t) => {
-        if (t.cycles.includes(updated.cycle) && t.programs.includes(updated.program)) {
+        if ((t.siteId || 'site-1') === rateSite && t.cycles.includes(updated.cycle) && t.programs.includes(updated.program)) {
           syncedTeachersCount += 1;
           return { ...t, hourlyRateFcfa: updated.baseHourlyRateFcfa };
         }
@@ -2800,14 +3039,15 @@ export async function handleLocalApiRequest<T>(
       'Mise à jour barème horaire',
       'Taux horaires',
       updated.id,
-      `${updated.cycle} (${updated.program}) : ${updated.baseHourlyRateFcfa} FCFA/h (suppl. ${updated.overtimeHourlyRateFcfa} FCFA/h)${syncedTeachersCount > 0 ? ` · appliqué à ${syncedTeachersCount} enseignant(s)` : ''}.`
+      `${updated.cycle} (${updated.program}) : ${updated.baseHourlyRateFcfa} FCFA/h (suppl. ${updated.overtimeHourlyRateFcfa} FCFA/h)${syncedTeachersCount > 0 ? ` · appliqué à ${syncedTeachersCount} enseignant(s)` : ''}.`,
+      rateSite
     );
     await saveLocalDatabase(db);
     return { hourlyRate: updated, syncedTeachersCount } as T;
   }
 
   if (method === 'POST' && path === '/api/teacher-hours') {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const { teacherId, date, month, hours, classOrSubject, notes } = parseBody<{
       teacherId?: string;
       date?: string;
@@ -2819,6 +3059,7 @@ export async function handleLocalApiRequest<T>(
 
     const teacher = db.teachers.find((t) => t.id === teacherId);
     if (!teacher) throw new Error('Enseignant introuvable.');
+    assertActorScope(actor, teacher.siteId || 'site-1', null);
     const cleanHours = Number(hours);
     if (Number.isNaN(cleanHours) || cleanHours <= 0 || cleanHours > 250) {
       throw new Error('Veuillez saisir un nombre d’heures valide (> 0).');
@@ -2848,7 +3089,8 @@ export async function handleLocalApiRequest<T>(
       'Enregistrement heures enseignant',
       'Cumul heures',
       teacher.matricule,
-      `${teacher.firstName} ${teacher.lastName} · +${log.hours} h (${cleanMonth}) · Cumul : ${cumulativeHours} h × ${teacher.hourlyRateFcfa} FCFA = ${Math.round(cumulativeHours * teacher.hourlyRateFcfa)} FCFA`
+      `${teacher.firstName} ${teacher.lastName} · +${log.hours} h (${cleanMonth}) · Cumul : ${cumulativeHours} h × ${teacher.hourlyRateFcfa} FCFA = ${Math.round(cumulativeHours * teacher.hourlyRateFcfa)} FCFA`,
+      teacher.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { hourLog: log, cumulativeHours } as T;
@@ -2856,26 +3098,28 @@ export async function handleLocalApiRequest<T>(
 
   const hourDeleteMatch = path.match(/^\/api\/teacher-hours\/([^/]+)$/);
   if (method === 'DELETE' && hourDeleteMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     db.teacherHourLogs = db.teacherHourLogs || [];
     const target = db.teacherHourLogs.find((l) => l.id === hourDeleteMatch[1]);
     if (!target) throw new Error('Relevé d’heures introuvable.');
-    db.teacherHourLogs = db.teacherHourLogs.filter((l) => l.id !== hourDeleteMatch[1]);
     const teacher = db.teachers.find((t) => t.id === target.teacherId);
+    if (teacher) assertActorScope(actor, teacher.siteId || 'site-1', null);
+    db.teacherHourLogs = db.teacherHourLogs.filter((l) => l.id !== hourDeleteMatch[1]);
     addAuditLog(
       db,
       actor,
       'Suppression relevé d’heures',
       'Cumul heures',
       teacher?.matricule || target.teacherId,
-      `Retrait de ${target.hours} h du ${target.date} (${target.month}).`
+      `Retrait de ${target.hours} h du ${target.date} (${target.month}).`,
+      teacher?.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { ok: true } as T;
   }
 
   if (method === 'POST' && path === '/api/payslips') {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const body = parseBody<{
       teacherId: string;
       month: string;
@@ -2894,6 +3138,7 @@ export async function handleLocalApiRequest<T>(
 
     const teacher = db.teachers.find((t) => t.id === body.teacherId);
     if (!teacher) throw new Error('Enseignant introuvable.');
+    assertActorScope(actor, teacher.siteId || 'site-1', null);
     if (!body.month) throw new Error('Le mois de paie est requis.');
 
     db.counters.payslipSeq = (db.counters.payslipSeq || db.teacherPayslips.length) + 1;
@@ -2931,17 +3176,23 @@ export async function handleLocalApiRequest<T>(
       'Édition bulletin de paye',
       'Paie',
       payslipNumber,
-      `${teacher.firstName} ${teacher.lastName} (${payslip.periodLabel}) · ${payslip.regularHours} h × ${payslip.hourlyRateFcfa} FCFA = ${payslip.netPayFcfa} FCFA`
+      `${teacher.firstName} ${teacher.lastName} (${payslip.periodLabel}) · ${payslip.regularHours} h × ${payslip.hourlyRateFcfa} FCFA = ${payslip.netPayFcfa} FCFA`,
+      teacher.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { payslip } as T;
   }
 
   if (method === 'POST' && path === '/api/payslips/batch') {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
-    const { month } = parseBody<{ month?: string }>(options);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
+    const { month, siteId } = parseBody<{ month?: string; siteId?: SiteId }>(options);
     if (!month) throw new Error('Veuillez sélectionner un mois de paie.');
-    const activeTeachers = db.teachers.filter((t) => t.status === 'actif');
+    const activeTeachers = db.teachers.filter(
+      (t) =>
+        t.status === 'actif' &&
+        isWithinActorScope(actor, t.siteId || 'site-1', null) &&
+        (!siteId || (t.siteId || 'site-1') === siteId)
+    );
     const existingTeacherIds = new Set(
       db.teacherPayslips.filter((p) => p.month === month).map((p) => p.teacherId)
     );
@@ -2976,7 +3227,7 @@ export async function handleLocalApiRequest<T>(
     }
 
     if (created.length === 0) {
-      throw new Error('Tous les enseignants actifs ont déjà un bulletin généré pour ce mois.');
+      throw new Error('Tous les enseignants actifs du périmètre ont déjà un bulletin généré pour ce mois.');
     }
     addAuditLog(
       db,
@@ -2984,7 +3235,8 @@ export async function handleLocalApiRequest<T>(
       'Génération lot paie mensuelle',
       'Paie',
       month,
-      `${created.length} bulletin(s) de paye généré(s) en brouillon pour ${month}.`
+      `${created.length} bulletin(s) de paye généré(s) en brouillon pour ${month}.`,
+      siteId || (actor.siteId && actor.siteId !== 'all' ? actor.siteId : undefined)
     );
     await saveLocalDatabase(db);
     return { createdCount: created.length, payslips: created } as T;
@@ -2992,9 +3244,11 @@ export async function handleLocalApiRequest<T>(
 
   const payslipStatusMatch = path.match(/^\/api\/payslips\/([^/]+)\/status$/);
   if (method === 'POST' && payslipStatusMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const slip = db.teacherPayslips.find((p) => p.id === payslipStatusMatch[1]);
     if (!slip) throw new Error('Bulletin de paye introuvable.');
+    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
+    if (teacher) assertActorScope(actor, teacher.siteId || 'site-1', null);
     const { status, paymentMethod } = parseBody<{
       status: PayslipStatus;
       paymentMethod?: PayslipPaymentMethod;
@@ -3005,14 +3259,14 @@ export async function handleLocalApiRequest<T>(
       slip.paidAt = new Date().toISOString();
       slip.paidBy = actor.fullName;
     }
-    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
     addAuditLog(
       db,
       actor,
       `Statut bulletin de paye : ${status}`,
       'Paie',
       slip.payslipNumber,
-      `${teacher ? `${teacher.firstName} ${teacher.lastName}` : slip.teacherId} (${slip.periodLabel}) · ${slip.netPayFcfa} FCFA`
+      `${teacher ? `${teacher.firstName} ${teacher.lastName}` : slip.teacherId} (${slip.periodLabel}) · ${slip.netPayFcfa} FCFA`,
+      teacher?.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { payslip: slip } as T;
@@ -3020,9 +3274,11 @@ export async function handleLocalApiRequest<T>(
 
   const payslipDeleteMatch = path.match(/^\/api\/payslips\/([^/]+)$/);
   if (method === 'DELETE' && payslipDeleteMatch) {
-    const actor = assertRole(db, session, ['secretariat', 'caisse', 'admin']);
+    const actor = assertRole(db, session, ['secretariat', 'caisse', 'gestionnaire', 'directeur_unite', 'admin']);
     const slip = db.teacherPayslips.find((p) => p.id === payslipDeleteMatch[1]);
     if (!slip) throw new Error('Bulletin de paye introuvable.');
+    const teacher = db.teachers.find((t) => t.id === slip.teacherId);
+    if (teacher) assertActorScope(actor, teacher.siteId || 'site-1', null);
     if (slip.status === 'paye') {
       throw new Error('Impossible de supprimer un bulletin de paye déjà payé.');
     }
@@ -3033,7 +3289,8 @@ export async function handleLocalApiRequest<T>(
       'Suppression bulletin de paye',
       'Paie',
       slip.payslipNumber,
-      `Bulletin ${slip.payslipNumber} (${slip.periodLabel}) supprimé.`
+      `Bulletin ${slip.payslipNumber} (${slip.periodLabel}) supprimé.`,
+      teacher?.siteId || 'site-1'
     );
     await saveLocalDatabase(db);
     return { ok: true } as T;

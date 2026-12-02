@@ -21,7 +21,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest, type AppState, type SessionUser } from '../api';
-import { resolveFeeGridItem } from '../shared/schoolEngine';
+import {
+  ALL_TRAINING_UNITS,
+  getAllowedCyclesForUnits,
+  resolveFeeGridItem,
+} from '../shared/schoolEngine';
 import type {
   Bulletin,
   Grade,
@@ -29,11 +33,12 @@ import type {
   MentionThreshold,
   SchoolCycle,
   SchoolProgram,
+  SiteId,
   Student,
   Subject,
 } from '../types';
 import { downloadGradesExcelTemplate, parseGradesExcelFile } from '../utils/excel';
-import { CYCLES, formatDateFr, formatDateTimeFr, formatFcfa, PROGRAMS } from '../utils/format';
+import { formatDateFr, formatDateTimeFr, formatFcfa, PROGRAMS } from '../utils/format';
 import { BulletinModal, StudentAvatar, StudentCardModal } from './PrintableDocs';
 
 type SecretariatTab = 'notes' | 'bulletins' | 'classes' | 'periodes';
@@ -74,17 +79,36 @@ function getSuggestedAppreciation(avg: number): string {
 export const SecretariatView: React.FC<{
   state: AppState;
   session: SessionUser;
+  activeSiteId?: SiteId;
   initialTab?: SecretariatTab;
   onRefresh: () => Promise<void>;
-}> = ({ state, session, initialTab, onRefresh }) => {
+}> = ({ state, session, activeSiteId = 'site-1', initialTab, onRefresh }) => {
+  const allowedCycles = useMemo(
+    () =>
+      getAllowedCyclesForUnits(
+        session.allowedUnits && session.allowedUnits.length > 0
+          ? session.allowedUnits
+          : ALL_TRAINING_UNITS
+      ),
+    [session.allowedUnits]
+  );
+
   const canRecordGrades =
     session.role === 'enseignant' ||
     session.role === 'secretariat' ||
+    session.role === 'gestionnaire' ||
+    session.role === 'directeur_unite' ||
     session.role === 'admin';
   const canValidateGrades =
-    session.role === 'scolarite' || session.role === 'admin';
+    session.role === 'scolarite' ||
+    session.role === 'gestionnaire' ||
+    session.role === 'directeur_unite' ||
+    session.role === 'admin';
   const canManageAcademic =
-    session.role === 'secretariat' || session.role === 'admin';
+    session.role === 'secretariat' ||
+    session.role === 'gestionnaire' ||
+    session.role === 'directeur_unite' ||
+    session.role === 'admin';
   const isReadOnly = session.role === 'direction' || !canManageAcademic;
   const notesReadOnly = !canRecordGrades;
   const showOnlyNotesTab =
@@ -141,9 +165,10 @@ export const SecretariatView: React.FC<{
   const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
   const [confirmDeleteSubjectId, setConfirmDeleteSubjectId] = useState<string | null>(null);
 
+  const defaultCycle: SchoolCycle = allowedCycles[0] || 'Collège';
   const [classForm, setClassForm] = useState({
     name: '',
-    cycle: 'Collège' as SchoolCycle,
+    cycle: defaultCycle,
     program: 'Congolais' as SchoolProgram,
     room: '',
     capacity: 32,
@@ -154,7 +179,7 @@ export const SecretariatView: React.FC<{
   const [subjectForm, setSubjectForm] = useState({
     code: '',
     name: '',
-    cycle: 'Collège' as SchoolCycle,
+    cycle: defaultCycle,
     program: 'Congolais' as SchoolProgram,
     coefficient: 2,
     teacherName: '',
@@ -880,12 +905,16 @@ export const SecretariatView: React.FC<{
   };
 
   const openCreateClassModal = () => {
+    const targetCycle = allowedCycles.includes(classForm.cycle)
+      ? classForm.cycle
+      : allowedCycles[0] || 'Collège';
     const baseFee = resolveFeeGridItem(
       { feeGrid: state.feeGrid },
-      { cycle: classForm.cycle, program: classForm.program }
+      { cycle: targetCycle, program: classForm.program }
     );
     setClassForm((prev) => ({
       ...prev,
+      cycle: targetCycle,
       registrationFee: baseFee?.registrationFee ?? 45000,
       annualTuition: baseFee?.annualTuition ?? 270000,
     }));
@@ -896,7 +925,11 @@ export const SecretariatView: React.FC<{
     e.preventDefault();
     setBusy(true);
     try {
-      await apiRequest('/api/classes', { method: 'POST', body: JSON.stringify(classForm) }, session);
+      await apiRequest(
+        '/api/classes',
+        { method: 'POST', body: JSON.stringify({ ...classForm, siteId: activeSiteId }) },
+        session
+      );
       await onRefresh();
       setShowClassModal(false);
       setClassForm((prev) => ({ ...prev, name: '', room: '', headTeacher: '' }));
@@ -913,7 +946,7 @@ export const SecretariatView: React.FC<{
     setSubjectForm({
       code: '',
       name: '',
-      cycle: 'Collège',
+      cycle: allowedCycles[0] || 'Collège',
       program: 'Congolais',
       coefficient: 2,
       teacherName: '',
@@ -949,7 +982,7 @@ export const SecretariatView: React.FC<{
       } else {
         await apiRequest(
           '/api/subjects',
-          { method: 'POST', body: JSON.stringify(subjectForm) },
+          { method: 'POST', body: JSON.stringify({ ...subjectForm, siteId: activeSiteId }) },
           session
         );
         setFeedback({ type: 'ok', text: 'Matière ajoutée.' });
@@ -2893,7 +2926,7 @@ export const SecretariatView: React.FC<{
                   }}
                   className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  {CYCLES.map((c) => (
+                  {allowedCycles.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -3025,7 +3058,7 @@ export const SecretariatView: React.FC<{
                   }
                   className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  {CYCLES.map((c) => (
+                  {allowedCycles.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>

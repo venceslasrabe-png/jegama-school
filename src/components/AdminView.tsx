@@ -1,20 +1,33 @@
 import React, { useState } from 'react';
 import {
   Archive,
+  Building2,
   CalendarPlus,
   CreditCard,
   Download,
+  Edit3,
   Plus,
   RotateCcw,
   Shield,
   Sliders,
   Upload,
   UserCog,
+  X,
 } from 'lucide-react';
 import { apiRequest, downloadBackupJson, type AppState, type SessionUser } from '../api';
-import type { UserRole } from '../types';
-import { formatDateTimeFr, ROLE_LABELS } from '../utils/format';
+import { ALL_TRAINING_UNITS, getDefaultScopeForRole } from '../shared/schoolEngine';
+import type { SchoolSite, SiteId, TrainingUnit, UserAccount, UserRole } from '../types';
+import { formatDateTimeFr, ROLE_LABELS, TRAINING_UNITS } from '../utils/format';
 import { ArchivesView } from './ArchivesView';
+
+function toggleUnitInList(list: TrainingUnit[], unit: TrainingUnit): TrainingUnit[] {
+  return list.includes(unit) ? list.filter((u) => u !== unit) : [...list, unit];
+}
+
+function siteLabel(siteId?: SiteId | 'all'): string {
+  if (!siteId || siteId === 'all') return 'Tous les sites';
+  return siteId === 'site-1' ? 'Site 1' : 'Site 2';
+}
 
 export const AdminView: React.FC<{
   state: AppState;
@@ -33,12 +46,38 @@ export const AdminView: React.FC<{
     setSettingsDraft(state.settings);
   }, [state.settings]);
 
-  const [newUser, setNewUser] = useState({
+  const [sitesDraft, setSitesDraft] = useState<SchoolSite[]>(state.sites || []);
+  React.useEffect(() => {
+    setSitesDraft(state.sites || []);
+  }, [state.sites]);
+
+  const [newUser, setNewUser] = useState<{
+    username: string;
+    fullName: string;
+    role: UserRole;
+    password: string;
+    siteId: SiteId | 'all';
+    allowedUnits: TrainingUnit[];
+    poleTitle: string;
+  }>({
     username: '',
     fullName: '',
-    role: 'scolarite' as UserRole,
+    role: 'gestionnaire',
     password: '',
+    siteId: 'site-1',
+    allowedUnits: ['prescolaire'],
+    poleTitle: '',
   });
+
+  const [editingUser, setEditingUser] = useState<{
+    id: string;
+    fullName: string;
+    role: UserRole;
+    siteId: SiteId | 'all';
+    allowedUnits: TrainingUnit[];
+    poleTitle: string;
+    password: string;
+  } | null>(null);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,8 +98,30 @@ export const AdminView: React.FC<{
     }
   };
 
+  const handleSaveSite = async (site: SchoolSite) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(
+        `/api/admin/sites/${site.id}`,
+        { method: 'PUT', body: JSON.stringify(site) },
+        session
+      );
+      await onRefresh();
+      setFeedback({ type: 'ok', text: `Informations du ${site.name} enregistrées.` });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Erreur.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newUser.allowedUnits.length === 0) {
+      setFeedback({ type: 'err', text: 'Sélectionnez au moins une unité de formation.' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -70,13 +131,70 @@ export const AdminView: React.FC<{
         session
       );
       await onRefresh();
-      setNewUser({ username: '', fullName: '', role: 'scolarite', password: '' });
-      setFeedback({ type: 'ok', text: 'Compte utilisateur créé.' });
+      setNewUser({
+        username: '',
+        fullName: '',
+        role: 'gestionnaire',
+        password: '',
+        siteId: 'site-1',
+        allowedUnits: ['prescolaire'],
+        poleTitle: '',
+      });
+      setFeedback({ type: 'ok', text: 'Compte utilisateur créé avec son périmètre site/unités.' });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Erreur.' });
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    if (editingUser.allowedUnits.length === 0) {
+      setFeedback({ type: 'err', text: 'Sélectionnez au moins une unité de formation.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(
+        `/api/admin/users/${editingUser.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            fullName: editingUser.fullName,
+            role: editingUser.role,
+            siteId: editingUser.siteId,
+            allowedUnits: editingUser.allowedUnits,
+            poleTitle: editingUser.poleTitle,
+            password: editingUser.password.trim() || undefined,
+          }),
+        },
+        session
+      );
+      await onRefresh();
+      setEditingUser(null);
+      setFeedback({ type: 'ok', text: 'Périmètre et compte mis à jour.' });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Erreur.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEditUserModal = (u: UserAccount) => {
+    const fallback = getDefaultScopeForRole(u.role);
+    setEditingUser({
+      id: u.id,
+      fullName: u.fullName,
+      role: u.role,
+      siteId: u.siteId || fallback.siteId,
+      allowedUnits:
+        u.allowedUnits && u.allowedUnits.length > 0 ? u.allowedUnits : fallback.allowedUnits,
+      poleTitle: u.poleTitle || '',
+      password: '',
+    });
   };
 
   const handleToggleUser = async (userId: string) => {
@@ -432,6 +550,137 @@ export const AdminView: React.FC<{
         </div>
       )}
 
+      {activeTab === 'params' && sitesDraft.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-blue-900" />
+                Gestion des 2 Sites Indépendants & 4 Unités de Formation
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Chaque site héberge ses 4 unités (Préscolaire, Primaire, Collège, Lycée) sous la supervision du Directeur Général.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {sitesDraft.map((site, idx) => (
+              <div
+                key={site.id}
+                className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 text-[11px] font-mono font-bold bg-[#0B1933] text-[#E5A923] rounded">
+                      {site.code}
+                    </span>
+                    <span className="text-sm font-bold text-slate-900">{site.name}</span>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-500">{site.id}</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Libellé du site
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={site.name}
+                      onChange={(e) => {
+                        const copy = [...sitesDraft];
+                        copy[idx] = { ...copy[idx], name: e.target.value };
+                        setSitesDraft(copy);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Code court
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={site.code}
+                      onChange={(e) => {
+                        const copy = [...sitesDraft];
+                        copy[idx] = { ...copy[idx], code: e.target.value };
+                        setSitesDraft(copy);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Adresse / Quartier
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={site.address}
+                      onChange={(e) => {
+                        const copy = [...sitesDraft];
+                        copy[idx] = { ...copy[idx], address: e.target.value };
+                        setSitesDraft(copy);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Téléphone
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={site.phone}
+                      onChange={(e) => {
+                        const copy = [...sitesDraft];
+                        copy[idx] = { ...copy[idx], phone: e.target.value };
+                        setSitesDraft(copy);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Note de gouvernance / Direction
+                    </label>
+                    <input
+                      type="text"
+                      disabled={isReadOnly}
+                      value={site.directorGeneralNote || ''}
+                      onChange={(e) => {
+                        const copy = [...sitesDraft];
+                        copy[idx] = { ...copy[idx], directorGeneralNote: e.target.value };
+                        setSitesDraft(copy);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+
+                {!isReadOnly && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSaveSite(site)}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded-lg"
+                    >
+                      Enregistrer {site.code}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: ACADEMIC YEARS & ARCHIVES */}
       {activeTab === 'archives' && (
         <ArchivesView
@@ -449,65 +698,30 @@ export const AdminView: React.FC<{
           <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
             {/* Mobile Cards */}
             <div className="md:hidden divide-y divide-slate-100">
-              {state.users.map((u) => (
-                <div key={u.id} className="p-4 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 text-sm truncate">{u.fullName}</div>
-                    <div className="text-xs font-mono text-slate-500">
-                      {u.username} · {ROLE_LABELS[u.role]}
+              {state.users.map((u) => {
+                const units = u.allowedUnits && u.allowedUnits.length > 0 ? u.allowedUnits : ALL_TRAINING_UNITS;
+                return (
+                  <div key={u.id} className="p-4 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="font-semibold text-slate-900 text-sm truncate">{u.fullName}</div>
+                      <div className="text-xs font-mono text-slate-500">
+                        {u.username} · {ROLE_LABELS[u.role]}
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        <span className="font-semibold">{siteLabel(u.siteId)}</span> ·{' '}
+                        {units.length === 4
+                          ? '4 unités'
+                          : units
+                              .map((id) => TRAINING_UNITS.find((t) => t.id === id)?.label || id)
+                              .join(', ')}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        Dernière connexion : {formatDateTimeFr(u.lastLogin)}
+                      </div>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      Dernière connexion : {formatDateTimeFr(u.lastLogin)}
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    {!isReadOnly ? (
-                      <button
-                        type="button"
-                        disabled={busy || u.id === session.id}
-                        onClick={() => handleToggleUser(u.id)}
-                        className={`px-2.5 py-1 text-xs font-semibold rounded border ${
-                          u.active
-                            ? 'border-emerald-200 text-emerald-700 bg-emerald-50'
-                            : 'border-red-200 text-red-700 bg-red-50'
-                        }`}
-                      >
-                        {u.active ? 'Actif' : 'Désactivé'}
-                      </button>
-                    ) : (
-                      <span className="text-xs font-medium text-slate-600">
-                        {u.active ? 'Actif' : 'Désactivé'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 text-left">
-                    <th className="py-3 px-4 font-semibold">Agent & Identifiant</th>
-                    <th className="py-3 px-4 font-semibold">Profil</th>
-                    <th className="py-3 px-4 font-semibold">Dernière connexion</th>
-                    <th className="py-3 px-4 font-semibold text-right">Statut</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {state.users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{u.fullName}</div>
-                        <div className="text-xs font-mono text-slate-500">{u.username}</div>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">{ROLE_LABELS[u.role]}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">
-                        {formatDateTimeFr(u.lastLogin)}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        {!isReadOnly ? (
+                    <div className="shrink-0 flex flex-col items-end gap-1.5">
+                      {!isReadOnly ? (
+                        <>
                           <button
                             type="button"
                             disabled={busy || u.id === session.id}
@@ -520,14 +734,97 @@ export const AdminView: React.FC<{
                           >
                             {u.active ? 'Actif' : 'Désactivé'}
                           </button>
-                        ) : (
-                          <span className="text-xs font-medium text-slate-600">
-                            {u.active ? 'Actif' : 'Désactivé'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                          <button
+                            type="button"
+                            onClick={() => openEditUserModal(u)}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-900 border border-blue-200 rounded bg-blue-50/70"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            Modifier
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-600">
+                          {u.active ? 'Actif' : 'Désactivé'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 text-left">
+                    <th className="py-3 px-4 font-semibold">Agent & Identifiant</th>
+                    <th className="py-3 px-4 font-semibold">Profil & Fonction</th>
+                    <th className="py-3 px-4 font-semibold">Site & Unités</th>
+                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {state.users.map((u) => {
+                    const units =
+                      u.allowedUnits && u.allowedUnits.length > 0 ? u.allowedUnits : ALL_TRAINING_UNITS;
+                    return (
+                      <tr key={u.id}>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900">{u.fullName}</div>
+                          <div className="text-xs font-mono text-slate-500">{u.username}</div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {formatDateTimeFr(u.lastLogin)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-700">
+                          <div className="font-semibold text-slate-900">{ROLE_LABELS[u.role]}</div>
+                          {u.poleTitle && <div className="text-[11px] text-slate-500">{u.poleTitle}</div>}
+                        </td>
+                        <td className="py-3 px-4 text-xs">
+                          <div className="font-semibold text-blue-950">{siteLabel(u.siteId)}</div>
+                          <div className="text-[11px] text-slate-600">
+                            {units.length === 4
+                              ? 'Toutes les unités (4)'
+                              : units
+                                  .map((id) => TRAINING_UNITS.find((t) => t.id === id)?.label || id)
+                                  .join(' · ')}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                          {!isReadOnly ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditUserModal(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-900 border border-blue-200 rounded bg-blue-50/70 hover:bg-blue-100"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Périmètre
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy || u.id === session.id}
+                                onClick={() => handleToggleUser(u.id)}
+                                className={`px-2.5 py-1 text-xs font-semibold rounded border ${
+                                  u.active
+                                    ? 'border-emerald-200 text-emerald-700 bg-emerald-50'
+                                    : 'border-red-200 text-red-700 bg-red-50'
+                                }`}
+                              >
+                                {u.active ? 'Actif' : 'Désactivé'}
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-600">
+                              {u.active ? 'Actif' : 'Désactivé'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -553,24 +850,116 @@ export const AdminView: React.FC<{
               <input
                 type="text"
                 required
-                placeholder="Identifiant (ex. caisse2)"
+                placeholder="Identifiant (ex. gest.lycee.site2)"
                 value={newUser.username}
                 onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
               />
               <select
                 value={newUser.role}
-                onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  const defaults = getDefaultScopeForRole(nextRole);
+                  setNewUser({
+                    ...newUser,
+                    role: nextRole,
+                    siteId: defaults.siteId,
+                    allowedUnits: defaults.allowedUnits,
+                  });
+                }}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
+                <option value="gestionnaire">Gestionnaire d’unité</option>
+                <option value="directeur_unite">Directeur d’unités (Pôle)</option>
+                <option value="direction">Directeur Général</option>
                 <option value="enseignant">Enseignant</option>
                 <option value="scolarite">Scolarité</option>
                 <option value="caisse">Caisse</option>
                 <option value="secretariat">Secrétariat académique</option>
                 <option value="surveillant">Surveillance & Guérite</option>
-                <option value="direction">Direction générale</option>
                 <option value="admin">Administrateur</option>
               </select>
+
+              <div className="grid grid-cols-1 gap-2 pt-1">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Site d’affectation
+                </label>
+                <select
+                  value={newUser.siteId}
+                  onChange={(e) =>
+                    setNewUser({ ...newUser, siteId: e.target.value as SiteId | 'all' })
+                  }
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="site-1">Site 1 · Campus Principal (Mpita-Wharf)</option>
+                  <option value="site-2">Site 2 · Campus Annexe (Loandjili)</option>
+                  <option value="all">Tous les sites (Supervision générale)</option>
+                </select>
+              </div>
+
+              <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Unités autorisées
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewUser({ ...newUser, allowedUnits: ['prescolaire', 'primaire'] })
+                      }
+                      className="px-1.5 py-0.5 text-[10px] font-medium border border-slate-300 bg-white rounded"
+                    >
+                      Présc.+Prim.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewUser({ ...newUser, allowedUnits: ['college', 'lycee'] })
+                      }
+                      className="px-1.5 py-0.5 text-[10px] font-medium border border-slate-300 bg-white rounded"
+                    >
+                      Coll.+Lycée
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewUser({ ...newUser, allowedUnits: ALL_TRAINING_UNITS })}
+                      className="px-1.5 py-0.5 text-[10px] font-medium border border-slate-300 bg-white rounded"
+                    >
+                      Toutes
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {TRAINING_UNITS.map((u) => (
+                    <label
+                      key={u.id}
+                      className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={newUser.allowedUnits.includes(u.id)}
+                        onChange={() =>
+                          setNewUser({
+                            ...newUser,
+                            allowedUnits: toggleUnitInList(newUser.allowedUnits, u.id),
+                          })
+                        }
+                      />
+                      {u.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="text"
+                placeholder="Intitulé du pôle / fonction (optionnel)"
+                value={newUser.poleTitle}
+                onChange={(e) => setNewUser({ ...newUser, poleTitle: e.target.value })}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+
               <input
                 type="password"
                 required
@@ -588,6 +977,156 @@ export const AdminView: React.FC<{
               </button>
             </form>
           )}
+        </div>
+      )}
+
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUpdateUser}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Modifier le compte & le périmètre
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Nom complet
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingUser.fullName}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, fullName: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Profil / Rôle
+                </label>
+                <select
+                  value={editingUser.role}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, role: e.target.value as UserRole })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="gestionnaire">Gestionnaire d’unité</option>
+                  <option value="directeur_unite">Directeur d’unités (Pôle)</option>
+                  <option value="direction">Directeur Général</option>
+                  <option value="enseignant">Enseignant</option>
+                  <option value="scolarite">Scolarité</option>
+                  <option value="caisse">Caisse</option>
+                  <option value="secretariat">Secrétariat académique</option>
+                  <option value="surveillant">Surveillance & Guérite</option>
+                  <option value="admin">Administrateur</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Site d’affectation
+                </label>
+                <select
+                  value={editingUser.siteId}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, siteId: e.target.value as SiteId | 'all' })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="site-1">Site 1 · Campus Principal (Mpita-Wharf)</option>
+                  <option value="site-2">Site 2 · Campus Annexe (Loandjili)</option>
+                  <option value="all">Tous les sites</option>
+                </select>
+              </div>
+
+              <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
+                <div className="text-[11px] font-semibold text-slate-700">
+                  Unités de formation autorisées
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {TRAINING_UNITS.map((u) => (
+                    <label
+                      key={u.id}
+                      className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editingUser.allowedUnits.includes(u.id)}
+                        onChange={() =>
+                          setEditingUser({
+                            ...editingUser,
+                            allowedUnits: toggleUnitInList(editingUser.allowedUnits, u.id),
+                          })
+                        }
+                      />
+                      {u.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Intitulé du pôle / poste
+                </label>
+                <input
+                  type="text"
+                  value={editingUser.poleTitle}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, poleTitle: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Nouveau mot de passe (laisser vide pour conserver)
+                </label>
+                <input
+                  type="password"
+                  value={editingUser.password}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, password: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded-lg"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

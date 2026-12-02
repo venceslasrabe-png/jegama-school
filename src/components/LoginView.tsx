@@ -8,13 +8,13 @@ export const LoginView: React.FC<{
   onLogin: (user: SessionUser, initialStudentId?: string, remember?: boolean) => void;
 }> = ({ onLogin }) => {
   const [mode, setMode] = useState<'staff' | 'parent'>('staff');
-  const [username, setUsername] = useState('direction@jegama-school.cg');
-  const [password, setPassword] = useState('jegama2026');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(true);
   const [forgotNotice, setForgotNotice] = useState(false);
 
-  const [cardId, setCardId] = useState('JS-26-0001');
+  const [cardId, setCardId] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +87,7 @@ export const LoginView: React.FC<{
               JEGAMA SCHOOL
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              De la Maternelle au Lycée Général et Technique · Mpita-Wharf
+              Du Préscolaire au Lycée Général et Technique · 2 Sites indépendants
             </p>
           </div>
         </div>
@@ -157,12 +157,12 @@ export const LoginView: React.FC<{
 
           {forgotNotice && (
             <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
-              Veuillez contacter l’administrateur ou le secrétariat de JEGAMA SCHOOL pour réinitialiser votre mot de passe (mot de passe démo : <span className="font-mono font-semibold">jegama2026</span>).
+              Veuillez contacter l’administrateur ou la direction de JEGAMA SCHOOL pour réinitialiser votre mot de passe.
             </div>
           )}
 
           {mode === 'staff' ? (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <form onSubmit={handleStaffSubmit} className="space-y-4">
                 <div>
                   <label

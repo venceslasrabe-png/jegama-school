@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Award,
   BellRing,
   BookOpen,
   Briefcase,
+  Building2,
   CheckSquare,
   CreditCard,
   FileText,
+  Layers,
   LayoutGrid,
   Lock,
   LogOut,
@@ -27,8 +29,13 @@ import { ScolariteView } from './components/ScolariteView';
 import { SecretariatView } from './components/SecretariatView';
 import { SurveillanceView } from './components/SurveillanceView';
 import { TeachersView } from './components/TeachersView';
-import type { UserRole } from './types';
-import { ROLE_LABELS } from './utils/format';
+import {
+  ALL_TRAINING_UNITS,
+  filterDatabaseByScope,
+  getDefaultSites,
+} from './shared/schoolEngine';
+import type { SiteId, TrainingUnit, UserRole } from './types';
+import { ROLE_LABELS, TRAINING_UNITS } from './utils/format';
 
 const SCHOOL_EMBLEM_URL = '/assets/aistudio/t_l_chargement_868aae2b.png';
 const SESSION_KEY = 'jegama_session_user';
@@ -50,11 +57,22 @@ type MenuKey =
 
 const ROLE_MISSIONS: Record<UserRole, { mission: string; readOnly: boolean }> = {
   direction: {
-    mission: 'Supervision globale en lecture seule sur toute la plateforme (Pointe-Noire).',
+    mission:
+      'Supervision générale en lecture seule sur les 2 sites et les 4 unités de formation (Préscolaire, Primaire, Collège, Lycée).',
     readOnly: true,
   },
+  directeur_unite: {
+    mission:
+      'Direction opérationnelle d’un pôle d’unités de formation sur son site, supervisant les gestionnaires d’unité sous l’autorité du Directeur Général.',
+    readOnly: false,
+  },
+  gestionnaire: {
+    mission:
+      'Gestion quotidienne complète (inscriptions, caisse, notes, bulletins, présences) de son unité de formation sous le contrôle de son Directeur.',
+    readOnly: false,
+  },
   admin: {
-    mission: 'Administration système, comptes utilisateurs, paramètres et sauvegardes.',
+    mission: 'Administration système, comptes utilisateurs, sites, paramètres et sauvegardes.',
     readOnly: false,
   },
   scolarite: {
@@ -98,6 +116,8 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<MenuKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [selectedSiteFilter, setSelectedSiteFilter] = useState<SiteId | 'all'>('all');
+  const [selectedUnitFilter, setSelectedUnitFilter] = useState<TrainingUnit | 'all'>('all');
   const [requestedScolariteTab, setRequestedScolariteTab] = useState<{
     tab: 'dossiers' | 'reinscriptions' | 'caisse' | 'recouvrement' | 'parents' | 'tarifs';
     nonce: number;
@@ -132,10 +152,57 @@ export default function App() {
       } else {
         setActiveMenu('dashboard');
       }
+      if (session.siteId && session.siteId !== 'all') {
+        setSelectedSiteFilter(session.siteId);
+      } else {
+        setSelectedSiteFilter('all');
+      }
+      if (session.allowedUnits && session.allowedUnits.length === 1) {
+        setSelectedUnitFilter(session.allowedUnits[0]);
+      } else {
+        setSelectedUnitFilter('all');
+      }
     } else {
       setAppState(null);
+      setSelectedSiteFilter('all');
+      setSelectedUnitFilter('all');
     }
   }, [session, fetchState]);
+
+  const userAllowedUnits: TrainingUnit[] = useMemo(() => {
+    if (!session) return ALL_TRAINING_UNITS;
+    if (session.allowedUnits && session.allowedUnits.length > 0) return session.allowedUnits;
+    return ALL_TRAINING_UNITS;
+  }, [session]);
+
+  const isGlobalSiteUser =
+    session?.siteId === 'all' ||
+    (!session?.siteId && (session?.role === 'admin' || session?.role === 'direction'));
+  const effectiveSiteFilter: SiteId | 'all' = isGlobalSiteUser
+    ? selectedSiteFilter
+    : session?.siteId === 'site-2'
+      ? 'site-2'
+      : 'site-1';
+
+  const effectiveUnitFilters: TrainingUnit[] = useMemo(() => {
+    if (selectedUnitFilter === 'all') return userAllowedUnits;
+    return userAllowedUnits.includes(selectedUnitFilter) ? [selectedUnitFilter] : userAllowedUnits;
+  }, [selectedUnitFilter, userAllowedUnits]);
+
+  const sitesList = useMemo(() => {
+    const raw = appState?.sites || getDefaultSites();
+    if (isGlobalSiteUser) return raw;
+    return raw.filter((s) => s.id === effectiveSiteFilter);
+  }, [appState, isGlobalSiteUser, effectiveSiteFilter]);
+
+  const scopedAppState = useMemo(() => {
+    if (!appState) return null;
+    if (session?.role === 'parent') return appState;
+    return filterDatabaseByScope(appState, effectiveSiteFilter, effectiveUnitFilters) as AppState;
+  }, [appState, session?.role, effectiveSiteFilter, effectiveUnitFilters]);
+
+  const activeSiteForCreation: SiteId =
+    effectiveSiteFilter === 'all' ? 'site-1' : effectiveSiteFilter;
 
   const handleLogin = (user: SessionUser, initialStudentId?: string, remember = true) => {
     const serialized = JSON.stringify(user);
@@ -166,6 +233,9 @@ export default function App() {
     const r = session.role;
     if (r === 'direction' || r === 'admin') return true;
     if (r === 'parent') return key === 'parent';
+    if (r === 'gestionnaire' || r === 'directeur_unite') {
+      return key !== 'admin' && key !== 'parent';
+    }
     if (key === 'dashboard') return true;
     if (r === 'enseignant') return key === 'notes';
     if (key === 'eleves' || key === 'reinscriptions') {
@@ -179,6 +249,8 @@ export default function App() {
     if (key === 'archives') return r === 'scolarite' || r === 'caisse' || r === 'secretariat';
     return false;
   };
+
+  const displayState = scopedAppState || appState;
 
   const menuItems: Array<{
     id: MenuKey;
@@ -211,9 +283,13 @@ export default function App() {
         <RefreshCw className={`w-4 h-4 shrink-0 ${active ? 'text-[#0B1933]' : 'text-[#E5A923]'}`} />
       ),
       badge:
-        (session.role === 'scolarite' || session.role === 'admin' || session.role === 'direction') &&
-        appState
-          ? appState.summary.studentsToReinscrireCount
+        (session.role === 'scolarite' ||
+          session.role === 'gestionnaire' ||
+          session.role === 'directeur_unite' ||
+          session.role === 'admin' ||
+          session.role === 'direction') &&
+        displayState
+          ? displayState.summary.studentsToReinscrireCount
           : undefined,
     },
     {
@@ -250,10 +326,14 @@ export default function App() {
         <FileText className={`w-4 h-4 shrink-0 ${active ? 'text-[#0B1933]' : 'text-[#E5A923]'}`} />
       ),
       badge:
-        (session.role === 'scolarite' || session.role === 'admin' || session.role === 'direction') &&
-        appState
-          ? appState.summary.pendingGradesCount ??
-            appState.grades.filter((g) => g.validationStatus === 'en_attente').length
+        (session.role === 'scolarite' ||
+          session.role === 'gestionnaire' ||
+          session.role === 'directeur_unite' ||
+          session.role === 'admin' ||
+          session.role === 'direction') &&
+        displayState
+          ? displayState.summary.pendingGradesCount ??
+            displayState.grades.filter((g) => g.validationStatus === 'en_attente').length
           : undefined,
     },
     {
@@ -272,9 +352,13 @@ export default function App() {
         <CreditCard className={`w-4 h-4 shrink-0 ${active ? 'text-[#0B1933]' : 'text-[#E5A923]'}`} />
       ),
       badge:
-        (session.role === 'caisse' || session.role === 'direction' || session.role === 'admin') &&
-        appState
-          ? appState.summary.pendingNotificationsCount
+        (session.role === 'caisse' ||
+          session.role === 'gestionnaire' ||
+          session.role === 'directeur_unite' ||
+          session.role === 'direction' ||
+          session.role === 'admin') &&
+        displayState
+          ? displayState.summary.pendingNotificationsCount
           : undefined,
     },
     {
@@ -287,10 +371,12 @@ export default function App() {
       badge:
         (session.role === 'caisse' ||
           session.role === 'scolarite' ||
+          session.role === 'gestionnaire' ||
+          session.role === 'directeur_unite' ||
           session.role === 'direction' ||
           session.role === 'admin') &&
-        appState
-          ? appState.summary.overdueStudentsCount
+        displayState
+          ? displayState.summary.overdueStudentsCount
           : undefined,
     },
     {
@@ -316,7 +402,7 @@ export default function App() {
       icon: (active) => (
         <Archive className={`w-4 h-4 shrink-0 ${active ? 'text-[#0B1933]' : 'text-[#E5A923]'}`} />
       ),
-      badge: appState && appState.archivedYears.length > 0 ? appState.archivedYears.length : undefined,
+      badge: displayState && displayState.archivedYears.length > 0 ? displayState.archivedYears.length : undefined,
     },
     {
       id: 'admin',
@@ -345,10 +431,15 @@ export default function App() {
   };
 
   const roleMeta = ROLE_MISSIONS[session.role];
+  const assignedSiteObj = sitesList.find((s) => s.id === effectiveSiteFilter);
+  const scopeSummaryLabel = isGlobalSiteUser
+    ? effectiveSiteFilter === 'all'
+      ? 'Tous les sites (Site 1 & Site 2)'
+      : assignedSiteObj?.name || effectiveSiteFilter
+    : assignedSiteObj?.name || (session.siteId === 'site-2' ? 'Site 2 · Campus Annexe' : 'Site 1 · Campus Principal');
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full justify-between bg-[#0B1933] text-white">
-      {/* Top Brand Lockup */}
       <div>
         <div className="px-5 pt-5 pb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -365,7 +456,9 @@ export default function App() {
                 JEGAMA SCHOOL
               </div>
               <div className="text-xs font-medium text-[#E5A923] truncate">
-                Gestion Scolaire
+                {isGlobalSiteUser
+                  ? 'Multi-Sites · 4 Unités'
+                  : assignedSiteObj?.shortName || 'Campus indépendant'}
               </div>
             </div>
           </div>
@@ -381,7 +474,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Navigation Links */}
         <nav className="px-3.5 py-2 space-y-1">
           {visibleMenuItems.map((item) => {
             const active = activeMenu === item.id;
@@ -418,7 +510,6 @@ export default function App() {
         </nav>
       </div>
 
-      {/* Bottom Profile & Mission Panel */}
       <div className="p-4 border-t border-white/10 space-y-3">
         <div className="px-0.5">
           <div className="text-sm font-semibold text-white truncate">{session.fullName}</div>
@@ -432,7 +523,7 @@ export default function App() {
         <div className="rounded-xl bg-[#102347] border border-white/10 p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold tracking-wide text-slate-400">
-              Profil & Mission
+              Profil & Périmètre
             </span>
             {roleMeta.readOnly && (
               <span className="text-[11px] font-semibold text-[#E5A923] border border-[#E5A923]/40 px-2 py-0.5 rounded">
@@ -441,7 +532,11 @@ export default function App() {
             )}
           </div>
           <div className="text-xs font-bold text-white">{ROLE_LABELS[session.role]}</div>
-          <p className="text-[11px] text-slate-300 leading-relaxed">{roleMeta.mission}</p>
+          {session.poleTitle && (
+            <div className="text-[11px] font-semibold text-[#E5A923]">{session.poleTitle}</div>
+          )}
+          <div className="text-[11px] text-slate-300">{scopeSummaryLabel}</div>
+          <p className="text-[11px] text-slate-400 leading-relaxed">{roleMeta.mission}</p>
         </div>
 
         <button
@@ -454,7 +549,9 @@ export default function App() {
         </button>
 
         <div className="text-[11px] text-slate-400 text-center">
-          Mpita-Wharf, Pointe-Noire · Congo
+          {isGlobalSiteUser
+            ? 'Pointe-Noire · Site 1 & Site 2'
+            : assignedSiteObj?.shortName || 'Pointe-Noire'}
         </div>
       </div>
     </div>
@@ -465,7 +562,6 @@ export default function App() {
       {/* Horizontal Deep-Navy & Gold Institutional Top Bar */}
       <header className="no-print bg-[#0B1933] text-white border-b border-white/10 sticky top-0 z-40 shrink-0">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6">
-          {/* Top row: Brand, Profile & Logout */}
           <div className="h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 md:border-b md:border-white/10">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
@@ -494,7 +590,7 @@ export default function App() {
                     JEGAMA SCHOOL
                   </div>
                   <div className="text-[11px] font-medium text-[#E5A923] truncate hidden sm:block">
-                    Gestion Scolaire · Mpita-Wharf, Pointe-Noire
+                    {scopeSummaryLabel} · {session.poleTitle || ROLE_LABELS[session.role]}
                   </div>
                   <div className="text-[11px] font-medium text-[#E5A923] truncate sm:hidden">
                     {ROLE_LABELS[session.role]}
@@ -511,6 +607,11 @@ export default function App() {
                   </div>
                   <div className="text-[11px] text-slate-300 whitespace-nowrap">
                     {ROLE_LABELS[session.role]}
+                    {session.siteId && session.siteId !== 'all' && (
+                      <span className="ml-1.5 text-slate-200 font-mono">
+                        · {session.siteId === 'site-1' ? 'Site 1' : 'Site 2'}
+                      </span>
+                    )}
                     {roleMeta.readOnly && (
                       <span className="ml-1.5 text-[#E5A923] font-semibold">· Lecture seule</span>
                     )}
@@ -530,7 +631,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Horizontal Rubriques Strip (Desktop / PC) */}
           <nav
             aria-label="Rubriques principales"
             className="hidden md:flex flex-wrap items-center gap-1 py-2"
@@ -580,122 +680,234 @@ export default function App() {
         </div>
       )}
 
-      {/* Direction générale Read-Only Banner (Section 6) */}
+      {/* Multi-Site & 4 Training Units Scope Selector Bar */}
+      {session.role !== 'parent' && appState && activeMenu !== 'admin' && (
+        <div className="no-print bg-white border-b border-slate-200 px-3 sm:px-6 py-2.5">
+          <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            {/* Site Selector */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mr-1 whitespace-nowrap">
+                <Building2 className="w-3.5 h-3.5 text-blue-900" />
+                Site :
+              </span>
+              {isGlobalSiteUser ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSiteFilter('all')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                      effectiveSiteFilter === 'all'
+                        ? 'bg-[#0B1933] text-white border-[#0B1933]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Tous les sites ({sitesList.length})
+                  </button>
+                  {sitesList.map((site) => (
+                    <button
+                      key={site.id}
+                      type="button"
+                      onClick={() => setSelectedSiteFilter(site.id)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                        effectiveSiteFilter === site.id
+                          ? 'bg-blue-900 text-white border-blue-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {site.code} · {site.name.replace(/^Site \d+\s·\s/, '')}
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-50 text-blue-950 border border-blue-200 whitespace-nowrap">
+                  <Lock className="w-3 h-3 text-blue-800" />
+                  {assignedSiteObj?.name || session.siteId} (Gestion indépendante)
+                </span>
+              )}
+            </div>
+
+            {/* 4 Training Units Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mr-1 whitespace-nowrap">
+                <Layers className="w-3.5 h-3.5 text-blue-900" />
+                Unités :
+              </span>
+              {userAllowedUnits.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedUnitFilter('all')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                    selectedUnitFilter === 'all'
+                      ? 'bg-[#E5A923] text-[#0B1933] border-[#E5A923]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Toutes ({userAllowedUnits.length})
+                </button>
+              )}
+              {TRAINING_UNITS.map((unit) => {
+                const permitted = userAllowedUnits.includes(unit.id);
+                const active =
+                  selectedUnitFilter === unit.id ||
+                  (userAllowedUnits.length === 1 && userAllowedUnits[0] === unit.id);
+                return (
+                  <button
+                    key={unit.id}
+                    type="button"
+                    disabled={!permitted}
+                    title={
+                      permitted
+                        ? `${unit.label} (${unit.poleLabel})`
+                        : `Unité non rattachée à votre compte`
+                    }
+                    onClick={() => permitted && setSelectedUnitFilter(unit.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                      !permitted
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-70'
+                        : active
+                          ? 'bg-blue-900 text-white border-blue-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {!permitted && <Lock className="w-3 h-3" />}
+                    <span>{unit.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Direction générale Read-Only Banner */}
       {session.role === 'direction' && (
         <div className="no-print bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2">
           <div className="max-w-[1440px] mx-auto flex items-start sm:items-center gap-2 text-xs font-semibold text-amber-900">
             <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              Lecture seule — Direction générale : consultation globale de toutes les rubriques autorisée sans droit de modification.
+              Supervision générale (Directeur Général) : consultation consolidée ou par site / unité des 2 sites sans droit de modification.
             </span>
           </div>
         </div>
       )}
 
       <main className="flex-1 px-3 py-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto min-w-0">
-          {loadError && (
-            <div className="mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-800">
-              {loadError}
-            </div>
-          )}
+        {loadError && (
+          <div className="mb-6 p-4 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-800">
+            {loadError}
+          </div>
+        )}
 
-          {!appState && loading ? (
-            <div className="space-y-4">
-              <div className="h-8 w-64 bg-slate-200 rounded animate-pulse" />
-              <div className="h-28 bg-white border border-slate-200 rounded-xl animate-pulse" />
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
-                <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
-                <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
-                <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
-              </div>
+        {!appState && loading ? (
+          <div className="space-y-4">
+            <div className="h-8 w-64 bg-slate-200 rounded animate-pulse" />
+            <div className="h-28 bg-white border border-slate-200 rounded-xl animate-pulse" />
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-36 bg-white border border-slate-200 rounded-xl animate-pulse" />
             </div>
-          ) : appState ? (
-            <>
-              {activeMenu === 'dashboard' && (
-                <DashboardView
-                  state={appState}
-                  role={session.role}
-                  onNavigate={handleDashboardNavigate}
-                />
-              )}
-              {(activeMenu === 'eleves' ||
-                activeMenu === 'reinscriptions' ||
-                activeMenu === 'caisse' ||
-                activeMenu === 'recouvrement') && (
-                <ScolariteView
-                  state={appState}
-                  session={session}
-                  initialTab={
-                    activeMenu === 'reinscriptions'
-                      ? 'reinscriptions'
-                      : activeMenu === 'recouvrement'
-                        ? 'recouvrement'
-                        : activeMenu === 'caisse'
-                          ? 'caisse'
-                          : 'dossiers'
-                  }
-                  requestedTab={requestedScolariteTab}
-                  onOpenNotesValidation={() => setActiveMenu('notes')}
-                  onRefresh={() => fetchState(session)}
-                />
-              )}
-              {(activeMenu === 'classes' || activeMenu === 'notes' || activeMenu === 'bulletins') && (
-                <SecretariatView
-                  state={appState}
-                  session={session}
-                  initialTab={
-                    activeMenu === 'classes'
-                      ? 'classes'
-                      : activeMenu === 'bulletins'
-                        ? 'bulletins'
-                        : 'notes'
-                  }
-                  onRefresh={() => fetchState(session)}
-                />
-              )}
-              {activeMenu === 'enseignants' && (
-                <TeachersView
-                  state={appState}
-                  session={session}
-                  onRefresh={() => fetchState(session)}
-                />
-              )}
-              {activeMenu === 'surveillance' && (
-                <SurveillanceView
-                  state={appState}
-                  session={session}
-                  onRefresh={() => fetchState(session)}
-                />
-              )}
-              {activeMenu === 'parent' && (
-                <ParentView
-                  state={appState}
-                  session={session}
-                  initialStudentId={initialParentStudentId}
-                />
-              )}
-              {activeMenu === 'archives' && (
-                <ArchivesView
-                  state={appState}
-                  session={session}
-                  onRefresh={() => fetchState(session)}
-                />
-              )}
-              {activeMenu === 'admin' && (
-                <AdminView
-                  state={appState}
-                  session={session}
-                  onRefresh={() => fetchState(session)}
-                  onOpenFeeGrid={() => {
-                    setRequestedScolariteTab({ tab: 'tarifs', nonce: Date.now() });
-                    setActiveMenu('eleves');
-                  }}
-                />
-              )}
-            </>
-          ) : null}
+          </div>
+        ) : scopedAppState && appState ? (
+          <>
+            {activeMenu === 'dashboard' && (
+              <DashboardView
+                state={scopedAppState}
+                fullState={isGlobalSiteUser ? appState : scopedAppState}
+                session={session}
+                role={session.role}
+                activeSiteFilter={effectiveSiteFilter}
+                activeUnitFilter={selectedUnitFilter}
+                onSelectSiteFilter={(s) => isGlobalSiteUser && setSelectedSiteFilter(s)}
+                onSelectUnitFilter={(u) =>
+                  (u === 'all' || userAllowedUnits.includes(u)) && setSelectedUnitFilter(u)
+                }
+                onNavigate={handleDashboardNavigate}
+              />
+            )}
+            {(activeMenu === 'eleves' ||
+              activeMenu === 'reinscriptions' ||
+              activeMenu === 'caisse' ||
+              activeMenu === 'recouvrement') && (
+              <ScolariteView
+                state={scopedAppState}
+                session={session}
+                activeSiteId={activeSiteForCreation}
+                initialTab={
+                  activeMenu === 'reinscriptions'
+                    ? 'reinscriptions'
+                    : activeMenu === 'recouvrement'
+                      ? 'recouvrement'
+                      : activeMenu === 'caisse'
+                        ? 'caisse'
+                        : 'dossiers'
+                }
+                requestedTab={requestedScolariteTab}
+                onOpenNotesValidation={() => setActiveMenu('notes')}
+                onRefresh={() => fetchState(session)}
+              />
+            )}
+            {(activeMenu === 'classes' || activeMenu === 'notes' || activeMenu === 'bulletins') && (
+              <SecretariatView
+                state={scopedAppState}
+                session={session}
+                activeSiteId={activeSiteForCreation}
+                initialTab={
+                  activeMenu === 'classes'
+                    ? 'classes'
+                    : activeMenu === 'bulletins'
+                      ? 'bulletins'
+                      : 'notes'
+                }
+                onRefresh={() => fetchState(session)}
+              />
+            )}
+            {activeMenu === 'enseignants' && (
+              <TeachersView
+                state={scopedAppState}
+                session={session}
+                activeSiteId={activeSiteForCreation}
+                onRefresh={() => fetchState(session)}
+              />
+            )}
+            {activeMenu === 'surveillance' && (
+              <SurveillanceView
+                state={scopedAppState}
+                session={session}
+                onRefresh={() => fetchState(session)}
+              />
+            )}
+            {activeMenu === 'parent' && (
+              <ParentView
+                state={appState}
+                session={session}
+                initialStudentId={initialParentStudentId}
+              />
+            )}
+            {activeMenu === 'archives' && (
+              <ArchivesView
+                state={scopedAppState}
+                session={session}
+                onRefresh={() => fetchState(session)}
+              />
+            )}
+            {activeMenu === 'admin' &&
+              (session.role === 'admin' || session.role === 'direction') && (
+              <AdminView
+                state={appState}
+                session={session}
+                onRefresh={() => fetchState(session)}
+                onOpenFeeGrid={() => {
+                  setRequestedScolariteTab({ tab: 'tarifs', nonce: Date.now() });
+                  setActiveMenu('eleves');
+                }}
+              />
+            )}
+          </>
+        ) : null}
       </main>
     </div>
   );
 }
+

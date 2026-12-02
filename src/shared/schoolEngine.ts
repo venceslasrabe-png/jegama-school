@@ -20,6 +20,8 @@ import type {
   SchoolCycle,
   SchoolDatabase,
   SchoolProgram,
+  SchoolSite,
+  SiteId,
   Student,
   StudentFollowUpPlan,
   StudentInstallmentBreakdown,
@@ -27,6 +29,8 @@ import type {
   Teacher,
   TeacherHourLog,
   TeacherPayslip,
+  TrainingUnit,
+  UserAccount,
   UserRole,
 } from '../types';
 
@@ -34,6 +38,125 @@ export interface ActorContext {
   id: string;
   fullName: string;
   role: UserRole;
+  siteId?: SiteId | 'all';
+  allowedUnits?: TrainingUnit[];
+  poleTitle?: string;
+}
+
+export const ALL_TRAINING_UNITS: TrainingUnit[] = [
+  'prescolaire',
+  'primaire',
+  'college',
+  'lycee',
+];
+
+export function normalizeSchoolCycle(raw: string | undefined | null): SchoolCycle {
+  const val = (raw || '').trim();
+  if (val === 'Maternelle' || val === 'Préscolaire' || val === 'Prescolaire') {
+    return 'Préscolaire';
+  }
+  if (val === 'Primaire') return 'Primaire';
+  if (val === 'Collège' || val === 'College') return 'Collège';
+  if (val === 'Lycée Technique' || val === 'Lycee Technique') return 'Lycée Technique';
+  if (val === 'Lycée Général' || val === 'Lycee General' || val === 'Lycée' || val === 'Lycee') {
+    return 'Lycée Général';
+  }
+  return 'Primaire';
+}
+
+export function cycleToTrainingUnit(cycleOrUnit: string | undefined | null): TrainingUnit {
+  const raw = (cycleOrUnit || '').trim().toLowerCase();
+  if (raw === 'prescolaire' || raw === 'préscolaire' || raw === 'maternelle') {
+    return 'prescolaire';
+  }
+  if (raw === 'primaire') return 'primaire';
+  if (raw === 'college' || raw === 'collège') return 'college';
+  return 'lycee';
+}
+
+export function trainingUnitLabel(unit: TrainingUnit): string {
+  switch (unit) {
+    case 'prescolaire':
+      return 'Préscolaire';
+    case 'primaire':
+      return 'Primaire';
+    case 'college':
+      return 'Collège';
+    case 'lycee':
+      return 'Lycée';
+  }
+}
+
+export function getAllowedCyclesForUnits(units?: TrainingUnit[] | null): SchoolCycle[] {
+  const active = units && units.length > 0 ? units : ALL_TRAINING_UNITS;
+  const result: SchoolCycle[] = [];
+  if (active.includes('prescolaire')) result.push('Préscolaire');
+  if (active.includes('primaire')) result.push('Primaire');
+  if (active.includes('college')) result.push('Collège');
+  if (active.includes('lycee')) {
+    result.push('Lycée Général', 'Lycée Technique');
+  }
+  return result;
+}
+
+export function getDefaultSites(): SchoolSite[] {
+  return [
+    {
+      id: 'site-1',
+      code: 'S1',
+      name: 'Site 1 · Campus Principal (Mpita-Wharf)',
+      shortName: 'Site 1 · Mpita',
+      address: 'Mpita-Wharf',
+      city: 'Pointe-Noire',
+      phone: '+242 06 600 11 01',
+      active: true,
+    },
+    {
+      id: 'site-2',
+      code: 'S2',
+      name: 'Site 2 · Campus Annexe (Loandjili)',
+      shortName: 'Site 2 · Loandjili',
+      address: 'Boulevard de Loandjili',
+      city: 'Pointe-Noire',
+      phone: '+242 06 600 22 02',
+      active: true,
+    },
+  ];
+}
+
+export function getDefaultScopeForRole(role: UserRole): {
+  siteId: SiteId | 'all';
+  allowedUnits: TrainingUnit[];
+} {
+  if (role === 'admin' || role === 'direction') {
+    return { siteId: 'all', allowedUnits: [...ALL_TRAINING_UNITS] };
+  }
+  return { siteId: 'site-1', allowedUnits: [...ALL_TRAINING_UNITS] };
+}
+
+export function isWithinActorScope(
+  actor: Pick<ActorContext, 'role' | 'siteId' | 'allowedUnits'>,
+  targetSiteId?: SiteId | null,
+  targetCycleOrUnit?: string | null
+): boolean {
+  const actorSite = actor.siteId || (actor.role === 'admin' || actor.role === 'direction' ? 'all' : 'site-1');
+  if (actorSite !== 'all' && targetSiteId && targetSiteId !== actorSite) {
+    return false;
+  }
+  if (actor.role === 'admin' || actor.role === 'direction') {
+    if (!actor.allowedUnits || actor.allowedUnits.length === ALL_TRAINING_UNITS.length) {
+      return true;
+    }
+  }
+  const units =
+    actor.allowedUnits && actor.allowedUnits.length > 0
+      ? actor.allowedUnits
+      : ALL_TRAINING_UNITS;
+  if (targetCycleOrUnit) {
+    const unit = cycleToTrainingUnit(targetCycleOrUnit);
+    if (!units.includes(unit)) return false;
+  }
+  return true;
 }
 
 export function getTodayStr(): string {
@@ -93,7 +216,8 @@ export function createSeedHourlyRates(): CycleHourlyRate[] {
   return [
     {
       id: 'rate-mat-cg',
-      cycle: 'Maternelle',
+      siteId: 'site-1',
+      cycle: 'Préscolaire',
       program: 'Congolais',
       baseHourlyRateFcfa: 3500,
       overtimeHourlyRateFcfa: 4500,
@@ -172,7 +296,7 @@ export function createSeedTeachers(): Teacher[] {
       photoUrl: '',
       specialty: 'Éveil, Langage & Pré-écriture',
       diploma: 'Licence Sciences de l’Éducation',
-      cycles: ['Maternelle'],
+      cycles: ['Préscolaire'],
       programs: ['Congolais'],
       contractType: 'Permanent',
       hourlyRateFcfa: 3500,
@@ -1026,7 +1150,7 @@ export function ensureRecouvrementData(db: SchoolDatabase): SchoolDatabase {
 }
 
 const CYCLE_ORDER: SchoolCycle[] = [
-  'Maternelle',
+  'Préscolaire',
   'Primaire',
   'Collège',
   'Lycée Général',
@@ -1035,11 +1159,26 @@ const CYCLE_ORDER: SchoolCycle[] = [
 
 export function resolveFeeGridItem(
   db: Pick<SchoolDatabase, 'feeGrid'>,
-  target: { classId?: string | null; cycle: SchoolCycle; program: SchoolProgram }
+  target: { siteId?: SiteId | null; classId?: string | null; cycle: SchoolCycle; program: SchoolProgram }
 ): FeeGridItem | undefined {
   if (target.classId) {
     const exactClass = db.feeGrid.find((f) => f.classId === target.classId);
     if (exactClass) return exactClass;
+  }
+  if (target.siteId) {
+    const exactSiteDefault =
+      db.feeGrid.find(
+        (f) =>
+          !f.classId &&
+          f.siteId === target.siteId &&
+          f.cycle === target.cycle &&
+          f.program === target.program
+      ) ||
+      db.feeGrid.find(
+        (f) => f.siteId === target.siteId && f.cycle === target.cycle && f.program === target.program
+      ) ||
+      db.feeGrid.find((f) => !f.classId && f.siteId === target.siteId && f.cycle === target.cycle);
+    if (exactSiteDefault) return exactSiteDefault;
   }
   return (
     db.feeGrid.find(
@@ -1190,7 +1329,7 @@ export function suggestNextClassAndCycle(
   let nextCycle: SchoolCycle = student.cycle;
   if (decision === 'passage' || decision === 'changement_cycle') {
     const idx = CYCLE_ORDER.indexOf(student.cycle);
-    if (student.cycle === 'Maternelle') {
+    if (student.cycle === 'Préscolaire') {
       nextCycle = 'Primaire';
     } else if (student.cycle === 'Primaire') {
       const cls = db.classes.find((c) => c.id === student.classId);
@@ -1441,7 +1580,8 @@ export function createSeedDatabase(): SchoolDatabase {
     feeGrid: [
       {
         id: 'fee-mat-cg',
-        cycle: 'Maternelle',
+        siteId: 'site-1',
+        cycle: 'Préscolaire',
         program: 'Congolais',
         registrationFee: 35000,
         annualTuition: 180000,
@@ -1539,8 +1679,9 @@ export function createSeedDatabase(): SchoolDatabase {
     classes: [
       {
         id: 'cls-gs',
+        siteId: 'site-1',
         name: 'Grande Section',
-        cycle: 'Maternelle',
+        cycle: 'Préscolaire',
         program: 'Congolais',
         room: 'Pavillon A · Salle 01',
         capacity: 25,
@@ -1548,6 +1689,7 @@ export function createSeedDatabase(): SchoolDatabase {
       },
       {
         id: 'cls-cm2',
+        siteId: 'site-1',
         name: 'CM2 A',
         cycle: 'Primaire',
         program: 'Français',
@@ -1557,6 +1699,7 @@ export function createSeedDatabase(): SchoolDatabase {
       },
       {
         id: 'cls-4eme',
+        siteId: 'site-1',
         name: '4ème B',
         cycle: 'Collège',
         program: 'Congolais',
@@ -1566,6 +1709,7 @@ export function createSeedDatabase(): SchoolDatabase {
       },
       {
         id: 'cls-1ere-s',
+        siteId: 'site-1',
         name: '1ère S',
         cycle: 'Lycée Général',
         program: 'Français',
@@ -1575,6 +1719,7 @@ export function createSeedDatabase(): SchoolDatabase {
       },
       {
         id: 'cls-tle-f2',
+        siteId: 'site-1',
         name: 'Terminale F2',
         cycle: 'Lycée Technique',
         program: 'Congolais',
@@ -1584,9 +1729,9 @@ export function createSeedDatabase(): SchoolDatabase {
       },
     ],
     subjects: [
-      { id: 'sub-mat-lang', code: 'LAN', name: 'Langage & Éveil', cycle: 'Maternelle', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
-      { id: 'sub-mat-graph', code: 'GRA', name: 'Graphisme & Pré-écriture', cycle: 'Maternelle', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
-      { id: 'sub-mat-log', code: 'LOG', name: 'Logique & Calcul', cycle: 'Maternelle', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
+      { id: 'sub-mat-lang', siteId: 'site-1', code: 'LAN', name: 'Langage & Éveil', cycle: 'Préscolaire', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
+      { id: 'sub-mat-graph', siteId: 'site-1', code: 'GRA', name: 'Graphisme & Pré-écriture', cycle: 'Préscolaire', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
+      { id: 'sub-mat-log', siteId: 'site-1', code: 'LOG', name: 'Logique & Calcul', cycle: 'Préscolaire', program: 'Congolais', coefficient: 2, teacherName: 'Mme Sylvie Koubemba' },
 
       { id: 'sub-pri-fr', code: 'FRA', name: 'Français & Rédaction', cycle: 'Primaire', program: 'Français', coefficient: 4, teacherName: 'M. Patrick Mampouya' },
       { id: 'sub-pri-mat', code: 'MAT', name: 'Mathématiques', cycle: 'Primaire', program: 'Français', coefficient: 4, teacherName: 'M. Patrick Mampouya' },
@@ -1721,7 +1866,8 @@ export function createSeedDatabase(): SchoolDatabase {
         birthPlace: 'Pointe-Noire',
         gender: 'M',
         photoUrl: '/src/assets/images/student_avatar_4_1794906895480.jpg',
-        cycle: 'Maternelle',
+        siteId: 'site-1',
+        cycle: 'Préscolaire',
         program: 'Congolais',
         classId: 'cls-gs',
         parentId: 'par-3',
@@ -2233,19 +2379,712 @@ export function createSeedDatabase(): SchoolDatabase {
   };
 
   ensureClassFeeGridData(seedDb);
-  return ensureReinscriptionData(seedDb);
+  ensureReinscriptionData(seedDb);
+  return ensureMultiSiteData(seedDb);
+}
+
+export function ensureMultiSiteData(db: SchoolDatabase): SchoolDatabase {
+  if (!Array.isArray(db.sites) || db.sites.length === 0) {
+    db.sites = getDefaultSites();
+  }
+  if (!db.counters) {
+    db.counters = { cardSeq: 8, receiptSeq: 6 };
+  }
+
+  // Normalize Maternelle -> Préscolaire across all entities
+  if (Array.isArray(db.classes)) {
+    db.classes.forEach((c) => {
+      c.cycle = normalizeSchoolCycle(c.cycle);
+      if (!c.siteId) c.siteId = 'site-1';
+    });
+  }
+  if (Array.isArray(db.subjects)) {
+    db.subjects.forEach((s) => {
+      s.cycle = normalizeSchoolCycle(s.cycle);
+      if (!s.siteId) s.siteId = 'site-1';
+    });
+  }
+  if (Array.isArray(db.feeGrid)) {
+    db.feeGrid.forEach((f) => {
+      f.cycle = normalizeSchoolCycle(f.cycle);
+      if (!f.siteId) {
+        const cls = f.classId ? db.classes.find((c) => c.id === f.classId) : undefined;
+        f.siteId = cls?.siteId || 'site-1';
+      }
+    });
+  }
+  if (Array.isArray(db.periods)) {
+    db.periods.forEach((p) => {
+      if (!p.siteId) p.siteId = 'site-1';
+    });
+  }
+  if (Array.isArray(db.students)) {
+    db.students.forEach((s) => {
+      s.cycle = normalizeSchoolCycle(s.cycle);
+      if (!s.siteId) {
+        const cls = s.classId ? db.classes.find((c) => c.id === s.classId) : undefined;
+        s.siteId = cls?.siteId || 'site-1';
+      }
+    });
+  }
+  if (Array.isArray(db.teachers)) {
+    db.teachers.forEach((t) => {
+      t.cycles = (t.cycles || []).map((c) => normalizeSchoolCycle(c));
+      if (!t.siteId) t.siteId = 'site-1';
+    });
+  }
+  if (Array.isArray(db.hourlyRates)) {
+    db.hourlyRates.forEach((r) => {
+      r.cycle = normalizeSchoolCycle(r.cycle);
+      if (!r.siteId) r.siteId = 'site-1';
+    });
+  }
+  if (Array.isArray(db.payments)) {
+    db.payments.forEach((p) => {
+      if (!p.siteId) {
+        const stu = db.students.find((s) => s.id === p.studentId);
+        p.siteId = stu?.siteId || 'site-1';
+      }
+    });
+  }
+  if (Array.isArray(db.paymentNotifications)) {
+    db.paymentNotifications.forEach((n) => {
+      if (!n.siteId) {
+        const stu = db.students.find((s) => s.id === n.studentId);
+        n.siteId = stu?.siteId || 'site-1';
+      }
+    });
+  }
+  if (Array.isArray(db.reenrollments)) {
+    db.reenrollments.forEach((r) => {
+      r.fromCycle = normalizeSchoolCycle(r.fromCycle);
+      r.toCycle = normalizeSchoolCycle(r.toCycle);
+    });
+  }
+  if (Array.isArray(db.archivedYears)) {
+    db.archivedYears.forEach((arch) => {
+      arch.records?.forEach((rec) => {
+        rec.cycle = normalizeSchoolCycle(rec.cycle);
+      });
+    });
+  }
+
+  // Assign default siteId / allowedUnits to existing users
+  if (Array.isArray(db.users)) {
+    db.users.forEach((u) => {
+      if (!u.siteId) {
+        u.siteId = u.role === 'admin' || u.role === 'direction' ? 'all' : 'site-1';
+      }
+      if (!u.allowedUnits || u.allowedUnits.length === 0) {
+        u.allowedUnits = [...ALL_TRAINING_UNITS];
+      }
+      if (u.role === 'direction' && !u.poleTitle) {
+        u.poleTitle = 'Supervision générale · Sites 1 & 2';
+      }
+    });
+
+    // Seed organizational managers & directors for Site 1 and Site 2
+    const hierarchyAccounts: UserAccount[] = [
+      {
+        id: 'usr-s1-dir-pp',
+        username: 'dir.pp.site1',
+        fullName: 'Mme Henriette Samba',
+        role: 'directeur_unite',
+        siteId: 'site-1',
+        allowedUnits: ['prescolaire', 'primaire'],
+        poleTitle: 'Directeur Préscolaire & Primaire · Site 1',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 10).iso,
+      },
+      {
+        id: 'usr-s1-gest-pre',
+        username: 'gest.pre.site1',
+        fullName: 'Mme Nadine Koumba',
+        role: 'gestionnaire',
+        siteId: 'site-1',
+        allowedUnits: ['prescolaire'],
+        poleTitle: 'Gestionnaire Préscolaire · Site 1',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 18).iso,
+      },
+      {
+        id: 'usr-s1-gest-pri',
+        username: 'gest.pri.site1',
+        fullName: 'M. Serge Mabiala',
+        role: 'gestionnaire',
+        siteId: 'site-1',
+        allowedUnits: ['primaire'],
+        poleTitle: 'Gestionnaire Primaire · Site 1',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 22).iso,
+      },
+      {
+        id: 'usr-s1-dir-cl',
+        username: 'dir.cl.site1',
+        fullName: 'M. Prosper Nzoungou',
+        role: 'directeur_unite',
+        siteId: 'site-1',
+        allowedUnits: ['college', 'lycee'],
+        poleTitle: 'Directeur Collège & Lycée · Site 1',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 5).iso,
+      },
+      {
+        id: 'usr-s2-dir-pp',
+        username: 'dir.pp.site2',
+        fullName: 'Mme Solange Poaty',
+        role: 'directeur_unite',
+        siteId: 'site-2',
+        allowedUnits: ['prescolaire', 'primaire'],
+        poleTitle: 'Directeur Préscolaire & Primaire · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 30).iso,
+      },
+      {
+        id: 'usr-s2-gest-pre',
+        username: 'gest.pre.site2',
+        fullName: 'Mme Béatrice Malonga',
+        role: 'gestionnaire',
+        siteId: 'site-2',
+        allowedUnits: ['prescolaire'],
+        poleTitle: 'Gestionnaire Préscolaire · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-gest-pri',
+        username: 'gest.pri.site2',
+        fullName: 'M. Romaric Bakala',
+        role: 'gestionnaire',
+        siteId: 'site-2',
+        allowedUnits: ['primaire'],
+        poleTitle: 'Gestionnaire Primaire · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-dir-cl',
+        username: 'dir.cl.site2',
+        fullName: 'M. Fabrice Mouanda',
+        role: 'directeur_unite',
+        siteId: 'site-2',
+        allowedUnits: ['college', 'lycee'],
+        poleTitle: 'Directeur Collège & Lycée · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: isoDaysAgo(0, 8, 40).iso,
+      },
+    ];
+
+    for (const acc of hierarchyAccounts) {
+      if (!db.users.some((u) => u.id === acc.id || u.username.toLowerCase() === acc.username)) {
+        db.users.push(acc);
+      }
+    }
+  }
+
+  // Seed independent Site 2 data (4 training units: Préscolaire, Primaire, Collège, Lycée)
+  if (!db.counters.multiSiteSeeded) {
+    db.counters.multiSiteSeeded = true;
+    const today = getTodayStr();
+    const hasSite2Classes = db.classes.some((c) => c.siteId === 'site-2');
+    if (!hasSite2Classes) {
+      const s2Periods: EvaluationPeriod[] = [
+        {
+          id: 'per-s2-t1',
+          siteId: 'site-2',
+          label: 'Trimestre 1',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          startDate: '2026-09-14',
+          endDate: '2026-12-18',
+          status: 'verrouille',
+          validatedAt: isoDaysAgo(2, 15, 0).iso,
+          validatedBy: 'M. Fabrice Mouanda',
+        },
+        {
+          id: 'per-s2-t2',
+          siteId: 'site-2',
+          label: 'Trimestre 2',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          startDate: '2027-01-05',
+          endDate: '2027-03-27',
+          status: 'ouvert',
+          validatedAt: null,
+          validatedBy: null,
+        },
+        {
+          id: 'per-s2-t3',
+          siteId: 'site-2',
+          label: 'Trimestre 3',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          startDate: '2027-04-12',
+          endDate: '2027-06-30',
+          status: 'ouvert',
+          validatedAt: null,
+          validatedBy: null,
+        },
+      ];
+      for (const p of s2Periods) {
+        if (!db.periods.some((x) => x.id === p.id)) db.periods.push(p);
+      }
+
+      const s2Classes = [
+        {
+          id: 'cls-s2-pre',
+          siteId: 'site-2' as SiteId,
+          name: 'Moyenne Section (S2)',
+          cycle: 'Préscolaire' as SchoolCycle,
+          program: 'Congolais' as SchoolProgram,
+          room: 'Site 2 · Pavillon A1',
+          capacity: 24,
+          headTeacher: 'Mme Nadine Tchibinda',
+        },
+        {
+          id: 'cls-s2-pri',
+          siteId: 'site-2' as SiteId,
+          name: 'CM1 A (S2)',
+          cycle: 'Primaire' as SchoolCycle,
+          program: 'Congolais' as SchoolProgram,
+          room: 'Site 2 · Bâtiment B2',
+          capacity: 30,
+          headTeacher: 'M. Romaric Bakala',
+        },
+        {
+          id: 'cls-s2-col',
+          siteId: 'site-2' as SiteId,
+          name: '6ème A (S2)',
+          cycle: 'Collège' as SchoolCycle,
+          program: 'Congolais' as SchoolProgram,
+          room: 'Site 2 · Bâtiment C1',
+          capacity: 34,
+          headTeacher: 'M. Fabrice Mouanda',
+        },
+        {
+          id: 'cls-s2-lyc',
+          siteId: 'site-2' as SiteId,
+          name: '2nde C (S2)',
+          cycle: 'Lycée Général' as SchoolCycle,
+          program: 'Congolais' as SchoolProgram,
+          room: 'Site 2 · Bâtiment D1',
+          capacity: 32,
+          headTeacher: 'M. Giscard Mavoungou',
+        },
+      ];
+      db.classes.push(...s2Classes);
+
+      const s2Fees: FeeGridItem[] = [
+        {
+          id: 'fee-cls-s2-pre',
+          siteId: 'site-2',
+          classId: 'cls-s2-pre',
+          className: 'Moyenne Section (S2)',
+          cycle: 'Préscolaire',
+          program: 'Congolais',
+          registrationFee: 30000,
+          annualTuition: 165000,
+          installments: distributeFeeInstallments(30000, 165000),
+        },
+        {
+          id: 'fee-cls-s2-pri',
+          siteId: 'site-2',
+          classId: 'cls-s2-pri',
+          className: 'CM1 A (S2)',
+          cycle: 'Primaire',
+          program: 'Congolais',
+          registrationFee: 35000,
+          annualTuition: 210000,
+          installments: distributeFeeInstallments(35000, 210000),
+        },
+        {
+          id: 'fee-cls-s2-col',
+          siteId: 'site-2',
+          classId: 'cls-s2-col',
+          className: '6ème A (S2)',
+          cycle: 'Collège',
+          program: 'Congolais',
+          registrationFee: 45000,
+          annualTuition: 255000,
+          installments: distributeFeeInstallments(45000, 255000),
+        },
+        {
+          id: 'fee-cls-s2-lyc',
+          siteId: 'site-2',
+          classId: 'cls-s2-lyc',
+          className: '2nde C (S2)',
+          cycle: 'Lycée Général',
+          program: 'Congolais',
+          registrationFee: 50000,
+          annualTuition: 320000,
+          installments: distributeFeeInstallments(50000, 320000),
+        },
+      ];
+      db.feeGrid.push(...s2Fees);
+
+      db.subjects.push(
+        { id: 'sub-s2-pre-ev', siteId: 'site-2', code: 'EVL', name: 'Éveil & Motricité', cycle: 'Préscolaire', program: 'Congolais', coefficient: 2, teacherName: 'Mme Nadine Tchibinda' },
+        { id: 'sub-s2-pri-fr', siteId: 'site-2', code: 'FRA', name: 'Français (Site 2)', cycle: 'Primaire', program: 'Congolais', coefficient: 4, teacherName: 'M. Romaric Bakala' },
+        { id: 'sub-s2-pri-mat', siteId: 'site-2', code: 'MAT', name: 'Calcul & Géométrie', cycle: 'Primaire', program: 'Congolais', coefficient: 4, teacherName: 'M. Romaric Bakala' },
+        { id: 'sub-s2-col-mat', siteId: 'site-2', code: 'MAT', name: 'Mathématiques 6ème', cycle: 'Collège', program: 'Congolais', coefficient: 4, teacherName: 'M. Fabrice Mouanda' },
+        { id: 'sub-s2-col-fr', siteId: 'site-2', code: 'FRA', name: 'Français 6ème', cycle: 'Collège', program: 'Congolais', coefficient: 4, teacherName: 'Mme Clarisse Poaty' },
+        { id: 'sub-s2-lyc-mat', siteId: 'site-2', code: 'MAT', name: 'Mathématiques 2nde C', cycle: 'Lycée Général', program: 'Congolais', coefficient: 5, teacherName: 'M. Giscard Mavoungou' },
+        { id: 'sub-s2-lyc-pc', siteId: 'site-2', code: 'PHY', name: 'Sciences Physiques', cycle: 'Lycée Général', program: 'Congolais', coefficient: 4, teacherName: 'M. Giscard Mavoungou' }
+      );
+
+      db.parents.push(
+        {
+          id: 'par-s2-1',
+          fullName: 'M. Gérard Mboumba',
+          phone: '+242 06 711 40 25',
+          email: 'gerard.mboumba@exemple.cg',
+          address: 'Loandjili, Rue Tchystère, Pointe-Noire',
+          accessCode: '3142',
+          failedAttempts: 0,
+          lockedUntil: null,
+        },
+        {
+          id: 'par-s2-2',
+          fullName: 'Mme Sylviane Paka',
+          phone: '+242 05 620 88 14',
+          email: 'sylviane.paka@exemple.cg',
+          address: 'Fond Tié-Tié, Pointe-Noire',
+          accessCode: '7520',
+          failedAttempts: 0,
+          lockedUntil: null,
+        }
+      );
+
+      db.students.push(
+        {
+          id: 'stu-s2-1',
+          siteId: 'site-2',
+          cardId: 'JS-26-0009',
+          cardStatus: 'active',
+          replacedCardIds: [],
+          firstName: 'Yannick',
+          lastName: 'MBOUMBA',
+          birthDate: '2021-03-18',
+          birthPlace: 'Pointe-Noire',
+          gender: 'M',
+          photoUrl: '/src/assets/images/student_avatar_4_1794906895480.jpg',
+          cycle: 'Préscolaire',
+          program: 'Congolais',
+          classId: 'cls-s2-pre',
+          parentId: 'par-s2-1',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          status: 'inscrit',
+          createdAt: '2026-09-04T09:10:00.000Z',
+        },
+        {
+          id: 'stu-s2-2',
+          siteId: 'site-2',
+          cardId: 'JS-26-0010',
+          cardStatus: 'active',
+          replacedCardIds: [],
+          firstName: 'Naomi',
+          lastName: 'MBOUMBA',
+          birthDate: '2017-06-22',
+          birthPlace: 'Pointe-Noire',
+          gender: 'F',
+          photoUrl: '/src/assets/images/student_avatar_1_1794906894904.jpg',
+          cycle: 'Primaire',
+          program: 'Congolais',
+          classId: 'cls-s2-pri',
+          parentId: 'par-s2-1',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          status: 'reinscrit',
+          createdAt: '2026-09-04T09:15:00.000Z',
+        },
+        {
+          id: 'stu-s2-3',
+          siteId: 'site-2',
+          cardId: 'JS-26-0011',
+          cardStatus: 'active',
+          replacedCardIds: [],
+          firstName: 'Cédric',
+          lastName: 'PAKA',
+          birthDate: '2014-10-08',
+          birthPlace: 'Pointe-Noire',
+          gender: 'M',
+          photoUrl: '/src/assets/images/student_avatar_2_1794906895155.jpg',
+          cycle: 'Collège',
+          program: 'Congolais',
+          classId: 'cls-s2-col',
+          parentId: 'par-s2-2',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          status: 'reinscrit',
+          createdAt: '2026-09-06T10:30:00.000Z',
+        },
+        {
+          id: 'stu-s2-4',
+          siteId: 'site-2',
+          cardId: 'JS-26-0012',
+          cardStatus: 'active',
+          replacedCardIds: [],
+          firstName: 'Esther',
+          lastName: 'PAKA',
+          birthDate: '2011-01-12',
+          birthPlace: 'Pointe-Noire',
+          gender: 'F',
+          photoUrl: '/src/assets/images/student_avatar_3_1794906894849.jpg',
+          cycle: 'Lycée Général',
+          program: 'Congolais',
+          classId: 'cls-s2-lyc',
+          parentId: 'par-s2-2',
+          academicYear: db.settings.currentAcademicYear || '2026-2027',
+          status: 'reinscrit',
+          createdAt: '2026-09-06T10:35:00.000Z',
+        }
+      );
+
+      db.payments.push(
+        {
+          id: 'pay-s2-1',
+          siteId: 'site-2',
+          receiptNumber: 'REC-2026-0007',
+          studentId: 'stu-s2-1',
+          amountPaid: 195000,
+          method: 'Espèces',
+          trancheLabel: 'Scolarité annuelle complète',
+          paidAt: '2026-09-08T10:00:00.000Z',
+          cashierName: 'Mme Béatrice Malonga',
+          notes: 'Règlement complet Site 2 (Préscolaire)',
+        },
+        {
+          id: 'pay-s2-2',
+          siteId: 'site-2',
+          receiptNumber: 'REC-2026-0008',
+          studentId: 'stu-s2-2',
+          amountPaid: 245000,
+          method: 'Virement',
+          trancheLabel: 'Scolarité annuelle complète',
+          paidAt: '2026-09-08T10:15:00.000Z',
+          cashierName: 'M. Romaric Bakala',
+          notes: 'Règlement complet Site 2 (Primaire)',
+        },
+        {
+          id: 'pay-s2-3',
+          siteId: 'site-2',
+          receiptNumber: 'REC-2026-0009',
+          studentId: 'stu-s2-3',
+          amountPaid: 130000,
+          method: 'Espèces',
+          trancheLabel: 'Inscription + 1ère Tranche',
+          paidAt: '2026-09-10T11:20:00.000Z',
+          cashierName: 'M. Fabrice Mouanda',
+          notes: 'Acompte Collège Site 2',
+        }
+      );
+
+      db.paymentNotifications.push({
+        id: 'notif-s2-1',
+        siteId: 'site-2',
+        studentId: 'stu-s2-4',
+        studentName: 'Esther PAKA',
+        cardId: 'JS-26-0012',
+        amountExpected: 160000,
+        reason: 'Inscription Lycée Général · Site 2 · 1ère Tranche',
+        status: 'en_attente',
+        createdAt: isoDaysAgo(1, 9, 45).iso,
+        createdBy: 'M. Fabrice Mouanda',
+      });
+
+      db.attendanceLogs.push(
+        {
+          id: 'att-s2-1',
+          studentId: 'stu-s2-1',
+          cardId: 'JS-26-0009',
+          type: 'entree',
+          timestamp: isoAtToday(7, 30),
+          dateStr: today,
+          status: 'present',
+          reason: '',
+          recordedBy: 'Guérite Site 2',
+          correctedBy: null,
+          correctedAt: null,
+          offlineSynced: true,
+        },
+        {
+          id: 'att-s2-2',
+          studentId: 'stu-s2-2',
+          cardId: 'JS-26-0010',
+          type: 'entree',
+          timestamp: isoAtToday(7, 32),
+          dateStr: today,
+          status: 'present',
+          reason: '',
+          recordedBy: 'Guérite Site 2',
+          correctedBy: null,
+          correctedAt: null,
+          offlineSynced: true,
+        },
+        {
+          id: 'att-s2-3',
+          studentId: 'stu-s2-3',
+          cardId: 'JS-26-0011',
+          type: 'entree',
+          timestamp: isoAtToday(7, 25),
+          dateStr: today,
+          status: 'present',
+          reason: '',
+          recordedBy: 'Guérite Site 2',
+          correctedBy: null,
+          correctedAt: null,
+          offlineSynced: true,
+        }
+      );
+
+      db.grades.push(
+        {
+          id: 'grd-s2-1',
+          studentId: 'stu-s2-2',
+          subjectId: 'sub-s2-pri-fr',
+          periodId: 'per-s2-t1',
+          values: [15, 16],
+          average: 15.5,
+          teacherAppreciation: 'Très bonne expression (Site 2).',
+          updatedAt: '2026-12-10T10:00:00.000Z',
+          updatedBy: 'M. Romaric Bakala',
+          validationStatus: 'valide',
+          submittedAt: '2026-12-10T10:00:00.000Z',
+          submittedBy: 'M. Romaric Bakala',
+          validatedAt: '2026-12-12T15:00:00.000Z',
+          validatedBy: 'Mme Solange Poaty',
+          rejectionReason: null,
+        },
+        {
+          id: 'grd-s2-2',
+          studentId: 'stu-s2-2',
+          subjectId: 'sub-s2-pri-mat',
+          periodId: 'per-s2-t1',
+          values: [14.5, 15.5],
+          average: 15,
+          teacherAppreciation: 'Résultats solides.',
+          updatedAt: '2026-12-10T10:00:00.000Z',
+          updatedBy: 'M. Romaric Bakala',
+          validationStatus: 'valide',
+          submittedAt: '2026-12-10T10:00:00.000Z',
+          submittedBy: 'M. Romaric Bakala',
+          validatedAt: '2026-12-12T15:00:00.000Z',
+          validatedBy: 'Mme Solange Poaty',
+          rejectionReason: null,
+        },
+        {
+          id: 'grd-s2-3',
+          studentId: 'stu-s2-3',
+          subjectId: 'sub-s2-col-mat',
+          periodId: 'per-s2-t1',
+          values: [13, 14],
+          average: 13.5,
+          teacherAppreciation: 'Bon début de trimestre.',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          updatedBy: 'M. Fabrice Mouanda',
+          validationStatus: 'valide',
+          submittedAt: '2026-12-11T10:00:00.000Z',
+          submittedBy: 'M. Fabrice Mouanda',
+          validatedAt: '2026-12-12T15:00:00.000Z',
+          validatedBy: 'M. Fabrice Mouanda',
+          rejectionReason: null,
+        }
+      );
+
+      db.bulletins.push({
+        id: 'bul-s2-1',
+        studentId: 'stu-s2-2',
+        periodId: 'per-s2-t1',
+        classId: 'cls-s2-pri',
+        generalAverage: 15.25,
+        rank: 1,
+        totalStudents: 1,
+        mention: 'Bien',
+        absencesCount: 0,
+        latesCount: 0,
+        appreciation: 'Très bon trimestre au Site 2 Loandjili.',
+        deliveryStatus: 'valide',
+        validatedAt: isoDaysAgo(2, 15, 30).iso,
+        printedAt: null,
+        deliveredAt: null,
+        receivedBy: null,
+      });
+
+      db.teachers.push(
+        {
+          id: 'tch-s2-1',
+          siteId: 'site-2',
+          matricule: 'ENS-26-008',
+          firstName: 'Nadine',
+          lastName: 'TCHIBINDA',
+          gender: 'F',
+          phone: '+242 06 720 15 44',
+          email: 'n.tchibinda@jegama-school.cg',
+          address: 'Loandjili, Pointe-Noire',
+          photoUrl: '',
+          specialty: 'Éveil Préscolaire & Primaire',
+          diploma: 'Licence Pédagogie',
+          cycles: ['Préscolaire', 'Primaire'],
+          programs: ['Congolais'],
+          contractType: 'Permanent',
+          hourlyRateFcfa: 4000,
+          weeklyHoursQuota: 22,
+          baseBonusFcfa: 0,
+          cnssRatePercent: 0,
+          hireDate: '2023-09-12',
+          bankOrMobileAccount: 'MTN MoMo +242 06 720 15 44',
+          status: 'actif',
+        },
+        {
+          id: 'tch-s2-2',
+          siteId: 'site-2',
+          matricule: 'ENS-26-009',
+          firstName: 'Giscard',
+          lastName: 'MAVOUNGOU',
+          gender: 'M',
+          phone: '+242 06 833 90 12',
+          email: 'g.mavoungou@jegama-school.cg',
+          address: 'Loandjili, Pointe-Noire',
+          photoUrl: '',
+          specialty: 'Mathématiques & Sciences Physiques',
+          diploma: 'Master Sciences Physiques',
+          cycles: ['Collège', 'Lycée Général'],
+          programs: ['Congolais'],
+          contractType: 'Permanent',
+          hourlyRateFcfa: 7000,
+          weeklyHoursQuota: 20,
+          baseBonusFcfa: 0,
+          cnssRatePercent: 0,
+          hireDate: '2022-09-05',
+          bankOrMobileAccount: 'BGFI Bank · CG04 3319 0082',
+          status: 'actif',
+        }
+      );
+
+      db.counters.cardSeq = Math.max(db.counters.cardSeq || 8, 12);
+      db.counters.receiptSeq = Math.max(db.counters.receiptSeq || 6, 9);
+      db.counters.teacherSeq = Math.max(db.counters.teacherSeq || 7, db.teachers.length);
+    }
+  }
+
+  return db;
 }
 
 export function addAuditLog(
   db: SchoolDatabase,
-  actor: { id: string; fullName: string; role: UserRole },
+  actor: { id: string; fullName: string; role: UserRole; siteId?: SiteId | 'all' },
   action: string,
   entityType: string,
   entityId: string,
-  details: string
+  details: string,
+  explicitSiteId?: SiteId | 'all'
 ): void {
   const entry: AuditLog = {
     id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    siteId: explicitSiteId || actor.siteId || 'site-1',
     timestamp: new Date().toISOString(),
     userId: actor.id,
     userName: actor.fullName,
@@ -3070,8 +3909,143 @@ export function createPeriodsForYear(
   ];
 }
 
+export function filterDatabaseByScope<
+  T extends Pick<
+    SchoolDatabase,
+    | 'settings'
+    | 'sites'
+    | 'users'
+    | 'periods'
+    | 'feeGrid'
+    | 'classes'
+    | 'subjects'
+    | 'parents'
+    | 'students'
+    | 'teachers'
+    | 'hourlyRates'
+    | 'teacherHourLogs'
+    | 'teacherPayslips'
+    | 'paymentNotifications'
+    | 'payments'
+    | 'collectionReminders'
+    | 'reenrollments'
+    | 'attendanceLogs'
+    | 'grades'
+    | 'bulletins'
+    | 'auditLogs'
+    | 'archivedYears'
+  >,
+>(
+  source: T,
+  siteFilter: SiteId | 'all',
+  unitFilters: TrainingUnit[] | 'all'
+): T & { sites: SchoolSite[]; summary: DashboardSummary } {
+  const units = unitFilters === 'all' ? null : new Set(unitFilters);
+  const matchSite = (sid?: SiteId | 'all' | null) =>
+    siteFilter === 'all' || !sid || sid === 'all' || sid === siteFilter;
+  const matchCycle = (cycle?: string | null) =>
+    !units || !cycle || units.has(cycleToTrainingUnit(cycle));
+
+  const classes = (source.classes || []).filter(
+    (c) => matchSite(c.siteId || 'site-1') && matchCycle(c.cycle)
+  );
+  const subjects = (source.subjects || []).filter(
+    (s) => matchSite(s.siteId || 'site-1') && matchCycle(s.cycle)
+  );
+  const feeGrid = (source.feeGrid || []).filter(
+    (f) => matchSite(f.siteId || 'site-1') && matchCycle(f.cycle)
+  );
+  const periods = (source.periods || []).filter((p) => matchSite(p.siteId || 'site-1'));
+  const students = (source.students || []).filter(
+    (s) => matchSite(s.siteId || 'site-1') && matchCycle(s.cycle)
+  );
+
+  const scopedStudentIds = new Set(students.map((s) => s.id));
+  const scopedClassIds = new Set(classes.map((c) => c.id));
+  const scopedParentIds = new Set(students.map((s) => s.parentId));
+
+  // Include newly created unlinked parents only when not narrowing beyond global
+  const parents =
+    siteFilter === 'all' && !units
+      ? source.parents || []
+      : (source.parents || []).filter((p) => scopedParentIds.has(p.id));
+
+  const payments = (source.payments || []).filter((p) => scopedStudentIds.has(p.studentId));
+  const paymentNotifications = (source.paymentNotifications || []).filter((n) =>
+    scopedStudentIds.has(n.studentId)
+  );
+  const collectionReminders = (source.collectionReminders || []).filter((r) =>
+    scopedStudentIds.has(r.studentId)
+  );
+  const reenrollments = (source.reenrollments || []).filter((r) =>
+    scopedStudentIds.has(r.studentId)
+  );
+  const attendanceLogs = (source.attendanceLogs || []).filter((a) =>
+    scopedStudentIds.has(a.studentId)
+  );
+  const grades = (source.grades || []).filter((g) => scopedStudentIds.has(g.studentId));
+  const bulletins = (source.bulletins || []).filter(
+    (b) => scopedStudentIds.has(b.studentId) || scopedClassIds.has(b.classId)
+  );
+
+  const teachers = (source.teachers || []).filter((t) => {
+    if (!matchSite(t.siteId || 'site-1')) return false;
+    if (!units) return true;
+    return (t.cycles || []).some((c) => units.has(cycleToTrainingUnit(c)));
+  });
+  const scopedTeacherIds = new Set(teachers.map((t) => t.id));
+  const hourlyRates = (source.hourlyRates || []).filter(
+    (r) => matchSite(r.siteId || 'site-1') && matchCycle(r.cycle)
+  );
+  const teacherHourLogs = (source.teacherHourLogs || []).filter((l) =>
+    scopedTeacherIds.has(l.teacherId)
+  );
+  const teacherPayslips = (source.teacherPayslips || []).filter((p) =>
+    scopedTeacherIds.has(p.teacherId)
+  );
+  const auditLogs = (source.auditLogs || []).filter((a) =>
+    siteFilter === 'all'
+      ? true
+      : a.siteId === siteFilter || (!a.siteId && siteFilter === 'site-1')
+  );
+
+  const allSites = source.sites && source.sites.length > 0 ? source.sites : getDefaultSites();
+  const scopedSites =
+    siteFilter === 'all' ? allSites : allSites.filter((s) => s.id === siteFilter);
+
+  const filteredObj = {
+    ...source,
+    sites: scopedSites,
+    periods,
+    feeGrid,
+    classes,
+    subjects,
+    parents,
+    students,
+    teachers,
+    hourlyRates,
+    teacherHourLogs,
+    teacherPayslips,
+    paymentNotifications,
+    payments,
+    collectionReminders,
+    reenrollments,
+    attendanceLogs,
+    grades,
+    bulletins,
+    auditLogs,
+  };
+
+  const summary = computeDashboardSummary(filteredObj as unknown as SchoolDatabase);
+  return {
+    ...filteredObj,
+    summary,
+  };
+}
+
 export function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | null) {
   const safeUsers = db.users.map(({ password: _p, ...rest }) => rest);
+  const sites = db.sites && db.sites.length > 0 ? db.sites : getDefaultSites();
   if (!actor) {
     return null;
   }
@@ -3079,6 +4053,8 @@ export function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | nu
   if (actor.role === 'parent') {
     const myStudents = db.students.filter((s) => s.parentId === actor.id);
     const myStudentIds = new Set(myStudents.map((s) => s.id));
+    const mySiteIds = new Set(myStudents.map((s) => s.siteId || 'site-1'));
+    if (mySiteIds.size === 0) mySiteIds.add('site-1');
     const mySettledStudentIds = new Set(
       myStudents
         .filter((s) => computeStudentBalance(db, s).remaining <= 0)
@@ -3087,11 +4063,12 @@ export function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | nu
     const myClassIds = new Set(myStudents.map((s) => s.classId).filter(Boolean));
     return {
       settings: db.settings,
+      sites: sites.filter((s) => mySiteIds.has(s.id)),
       users: [],
-      periods: db.periods,
-      feeGrid: db.feeGrid,
+      periods: db.periods.filter((p) => mySiteIds.has(p.siteId || 'site-1')),
+      feeGrid: db.feeGrid.filter((f) => mySiteIds.has(f.siteId || 'site-1')),
       classes: db.classes.filter((c) => myClassIds.has(c.id)),
-      subjects: db.subjects,
+      subjects: db.subjects.filter((s) => mySiteIds.has(s.siteId || 'site-1')),
       parents: db.parents
         .filter((p) => p.id === actor.id)
         .map(({ accessCode: _c, ...rest }) => rest),
@@ -3119,9 +4096,25 @@ export function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | nu
     };
   }
 
-  return {
+  const actorSite =
+    actor.siteId || (actor.role === 'admin' || actor.role === 'direction' ? 'all' : 'site-1');
+  const actorUnits =
+    actor.allowedUnits && actor.allowedUnits.length > 0
+      ? actor.allowedUnits
+      : ALL_TRAINING_UNITS;
+
+  const isGlobalActor = actorSite === 'all';
+  const visibleUsers = isGlobalActor
+    ? safeUsers
+    : safeUsers.filter((u) => u.siteId === actorSite);
+  const visibleSites = isGlobalActor
+    ? sites
+    : sites.filter((s) => s.id === actorSite);
+
+  const basePayload = {
     settings: db.settings,
-    users: safeUsers,
+    sites: visibleSites,
+    users: visibleUsers,
     periods: db.periods,
     feeGrid: db.feeGrid,
     classes: db.classes,
@@ -3141,6 +4134,18 @@ export function sanitizeDbForClient(db: SchoolDatabase, actor: ActorContext | nu
     bulletins: db.bulletins,
     auditLogs: db.auditLogs,
     archivedYears: db.archivedYears || [],
-    summary: computeDashboardSummary(db),
   };
+
+  if (actorSite === 'all' && actorUnits.length === ALL_TRAINING_UNITS.length) {
+    return {
+      ...basePayload,
+      summary: computeDashboardSummary(db),
+    };
+  }
+
+  return filterDatabaseByScope(
+    basePayload,
+    actorSite,
+    actorUnits.length === ALL_TRAINING_UNITS.length ? 'all' : actorUnits
+  );
 }

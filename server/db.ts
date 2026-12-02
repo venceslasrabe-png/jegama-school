@@ -2,10 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import type { SchoolDatabase } from '../src/types';
 import {
+  ALL_TRAINING_UNITS,
   createSeedDatabase,
   ensureArchiveSeedData,
   ensureClassFeeGridData,
   ensureGradeWorkflowData,
+  ensureMultiSiteData,
   ensureRecouvrementData,
   ensureReinscriptionData,
   ensureTeacherSeedData,
@@ -13,6 +15,7 @@ import {
 
 export {
   addAuditLog,
+  ALL_TRAINING_UNITS,
   buildAcademicYearArchive,
   buildMailtoLaunchUrl,
   buildReminderMessageText,
@@ -25,17 +28,23 @@ export {
   computeStudentRecoveryProfile,
   createPeriodsForYear,
   createSeedDatabase,
+  cycleToTrainingUnit,
   distributeFeeInstallments,
   ensureArchiveSeedData,
   ensureClassFeeGridData,
   ensureGradeWorkflowData,
+  ensureMultiSiteData,
   ensureRecouvrementData,
   ensureReinscriptionData,
   ensureTeacherSeedData,
   evaluateStudentAutoFollowUp,
+  filterDatabaseByScope,
   getDefaultCollectionAutomation,
+  getDefaultSites,
   getFeeForReinscription,
   getTeacherCumulativeHours,
+  isWithinActorScope,
+  normalizeSchoolCycle,
   recalculateClassBulletins,
   resolveFeeGridItem,
   roundFcfaAmount,
@@ -68,6 +77,7 @@ export function loadDatabase(): SchoolDatabase {
     ensureRecouvrementData(parsed);
     ensureReinscriptionData(parsed);
     ensureClassFeeGridData(parsed);
+    ensureMultiSiteData(parsed);
     return parsed;
   } catch {
     const seed = createSeedDatabase();
