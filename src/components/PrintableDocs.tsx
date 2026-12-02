@@ -1,25 +1,40 @@
 import React from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import { Check, Download, Printer, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { downloadCardPagesAsPdf, downloadElementAsPdf } from '../utils/pdf';
+import {
+  getRegistrationDocumentsForCycle,
+  resolveFeeGridItem,
+} from '../shared/schoolEngine';
 import type {
   Bulletin,
   CollectionReminder,
   EvaluationPeriod,
+  FeeGridItem,
   Grade,
   ParentTutor,
   Payment,
   ReenrollmentDecision,
   ReenrollmentRecord,
   SchoolClass,
+  SchoolCycle,
+  SchoolProgram,
   SchoolSettings,
+  SchoolSite,
   Student,
   StudentRecoveryProfile,
   Subject,
   Teacher,
   TeacherPayslip,
 } from '../types';
-import { formatDateFr, formatDateTimeFr, formatFcfa, generateBarcodeBars } from '../utils/format';
+import {
+  CYCLES,
+  formatDateFr,
+  formatDateTimeFr,
+  formatFcfa,
+  generateBarcodeBars,
+  PROGRAMS,
+} from '../utils/format';
 
 const SCHOOL_EMBLEM_URL = '/assets/aistudio/t_l_chargement_868aae2b.png';
 
@@ -1714,6 +1729,758 @@ export const ReinscriptionCertificateModal: React.FC<{
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {settings.city}, le {formatDateFr(record.reinscritAt)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const RegistrationFormModal: React.FC<{
+  student?: Student;
+  schoolClass?: SchoolClass;
+  parent?: ParentTutor;
+  site?: SchoolSite;
+  classes?: SchoolClass[];
+  feeGrid?: FeeGridItem[];
+  payments?: Payment[];
+  settings: SchoolSettings;
+  allowedCycles?: SchoolCycle[];
+  canEditDocuments?: boolean;
+  onUpdateSubmittedDocuments?: (student: Student, nextDocs: string[]) => Promise<void>;
+  onClose: () => void;
+}> = ({
+  student,
+  schoolClass,
+  parent,
+  site,
+  classes = [],
+  feeGrid = [],
+  payments = [],
+  settings,
+  allowedCycles,
+  canEditDocuments = false,
+  onUpdateSubmittedDocuments,
+  onClose,
+}) => {
+  const docRef = React.useRef<HTMLDivElement>(null);
+  const [downloading, setDownloading] = React.useState(false);
+  const [downloadError, setDownloadError] = React.useState<string | null>(null);
+  const [savingDocId, setSavingDocId] = React.useState<string | null>(null);
+
+  const cycleChoices =
+    allowedCycles && allowedCycles.length > 0 ? allowedCycles : (CYCLES as SchoolCycle[]);
+  const [blankCycle, setBlankCycle] = React.useState<SchoolCycle>(
+    student?.cycle || cycleChoices[0] || 'Primaire'
+  );
+  const [blankProgram, setBlankProgram] = React.useState<SchoolProgram>(
+    student?.program || 'Congolais'
+  );
+  const [blankClassId, setBlankClassId] = React.useState<string>(student?.classId || '');
+
+  const effectiveCycle = student ? student.cycle : blankCycle;
+  const effectiveProgram = student ? student.program : blankProgram;
+  const blankAvailableClasses = React.useMemo(
+    () => classes.filter((c) => c.cycle === blankCycle && c.program === blankProgram),
+    [classes, blankCycle, blankProgram]
+  );
+  const effectiveClass = student
+    ? schoolClass
+    : blankAvailableClasses.find((c) => c.id === blankClassId) || undefined;
+
+  const resolvedFee = React.useMemo(
+    () =>
+      resolveFeeGridItem(
+        { feeGrid },
+        {
+          siteId: student?.siteId || site?.id,
+          classId: student ? student.classId : effectiveClass?.id || null,
+          cycle: effectiveCycle,
+          program: effectiveProgram,
+        }
+      ),
+    [feeGrid, student, site?.id, effectiveClass?.id, effectiveCycle, effectiveProgram]
+  );
+
+  const requiredDocs = React.useMemo(
+    () => getRegistrationDocumentsForCycle(effectiveCycle),
+    [effectiveCycle]
+  );
+  const submittedIds = React.useMemo(
+    () => new Set(student?.submittedDocuments || []),
+    [student?.submittedDocuments]
+  );
+  const mandatoryDocs = requiredDocs.filter((d) => d.requirementLevel === 'obligatoire');
+  const mandatorySubmittedCount = mandatoryDocs.filter((d) => submittedIds.has(d.id)).length;
+  const totalSubmittedCount = requiredDocs.filter((d) => submittedIds.has(d.id)).length;
+
+  const studentPayments = React.useMemo(
+    () => (student ? payments.filter((p) => p.studentId === student.id) : []),
+    [payments, student]
+  );
+  const totalPaid = studentPayments.reduce((acc, p) => acc + p.amountPaid, 0);
+  const totalExpected = resolvedFee
+    ? resolvedFee.registrationFee + resolvedFee.annualTuition
+    : 0;
+  const remainingBalance = Math.max(0, totalExpected - totalPaid);
+
+  const handleToggleDoc = async (docId: string) => {
+    if (!student || !canEditDocuments || !onUpdateSubmittedDocuments || savingDocId) return;
+    setSavingDocId(docId);
+    setDownloadError(null);
+    try {
+      const next = new Set(student.submittedDocuments || []);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      await onUpdateSubmittedDocuments(student, Array.from(next));
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error ? err.message : 'Erreur lors de la mise à jour du dossier.'
+      );
+    } finally {
+      setSavingDocId(null);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!docRef.current || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const fileLabel = student
+        ? `Fiche-Inscription-${student.cardId}-${student.lastName}.pdf`
+        : `Fiche-Inscription-Vierge-${effectiveCycle.replace(/\s+/g, '-')}-${settings.currentAcademicYear}.pdf`;
+      await downloadElementAsPdf(docRef.current, fileLabel, { maxWidthMm: 190 });
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Erreur lors du téléchargement.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const todayDisplay = formatDateFr(new Date().toISOString());
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-lg overflow-hidden print-container my-auto">
+        {/* Top Action Bar */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+              {student
+                ? `Fiche d’inscription & Dossier · ${student.lastName} ${student.firstName}`
+                : 'Fiche officielle d’inscription vierge & Pièces à fournir'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {student
+                ? `${student.cardId} · ${student.cycle} (${student.program}) · ${mandatorySubmittedCount}/${mandatoryDocs.length} pièces obligatoires fournies`
+                : 'Document complet incluant pièces justificatives, tarifs applicables et règlement d’inscription'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={handleDownload}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 text-xs font-semibold text-[#0B1933] bg-[#E5A923] hover:bg-[#d89b18] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              {downloading ? 'Génération PDF...' : 'Télécharger PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Printer className="w-4 h-4" />
+              Imprimer
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer"
+              className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Configuration strip for blank registration sheet */}
+        {!student && (
+          <div className="no-print px-4 sm:px-6 py-3 bg-slate-100/80 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Cycle / Unité visé(e)
+              </label>
+              <select
+                value={blankCycle}
+                onChange={(e) => {
+                  const nextCycle = e.target.value as SchoolCycle;
+                  setBlankCycle(nextCycle);
+                  setBlankClassId('');
+                }}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                {cycleChoices.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Programme
+              </label>
+              <select
+                value={blankProgram}
+                onChange={(e) => {
+                  setBlankProgram(e.target.value as SchoolProgram);
+                  setBlankClassId('');
+                }}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                {PROGRAMS.map((p) => (
+                  <option key={p} value={p}>
+                    Programme {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Classe souhaitée (barème)
+              </label>
+              <select
+                value={blankClassId}
+                onChange={(e) => setBlankClassId(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="">Barème général du cycle</option>
+                {blankAvailableClasses.map((cls) => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {downloadError && (
+          <div className="no-print px-4 sm:px-6 py-2 bg-red-50 border-b border-red-200 text-xs text-red-700 shrink-0">
+            {downloadError}
+          </div>
+        )}
+
+        {/* Printable Document Canvas */}
+        <div className="overflow-y-auto flex-1 bg-slate-100/40 print:bg-white">
+          <div ref={docRef} className="p-5 sm:p-8 space-y-5 bg-white text-slate-900">
+            {/* 1. Institutional Header */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#0B1933] pb-4">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src={SCHOOL_EMBLEM_URL}
+                  alt="Logo JEGAMA SCHOOL"
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 rounded-lg object-contain border border-slate-200 p-1 shrink-0"
+                />
+                <div>
+                  <h2 className="text-lg font-bold text-[#0B1933] tracking-tight">
+                    {settings.schoolName}
+                  </h2>
+                  <p className="text-xs font-semibold text-slate-700">
+                    {site ? site.name : `${settings.address}, ${settings.city}`}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {site ? `${site.address} · ${site.city} · Tél. ${site.phone}` : `${settings.city} · ${settings.country}`}
+                  </p>
+                </div>
+              </div>
+              <div className="sm:text-right border-l-2 sm:border-l-0 sm:border-r-0 border-[#E5A923] pl-3 sm:pl-0">
+                <div className="inline-block bg-[#0B1933] text-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded">
+                  Fiche Officielle d’Inscription
+                </div>
+                <div className="text-xs font-mono font-bold text-[#0B1933] mt-1.5">
+                  Année scolaire {student?.academicYear || settings.currentAcademicYear}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  {student
+                    ? `N° Dossier / Carte : ${student.cardId}`
+                    : `Éditée le ${todayDisplay}`}
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Student Identity & Academic Assignment */}
+            <div className="border border-slate-300 rounded-lg overflow-hidden">
+              <div className="bg-[#0B1933] text-white px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center justify-between">
+                <span>1. Identification de l’élève & Affectation pédagogique</span>
+                <span className="font-mono text-[#E5A923]">
+                  {effectiveCycle} · Programme {effectiveProgram}
+                </span>
+              </div>
+
+              <div className="p-4 flex flex-col sm:flex-row gap-4">
+                {/* Photo Box */}
+                <div className="shrink-0 flex flex-col items-center">
+                  {student ? (
+                    <StudentAvatar
+                      photoUrl={student.photoUrl}
+                      firstName={student.firstName}
+                      lastName={student.lastName}
+                      sizeClass="w-24 h-28"
+                    />
+                  ) : (
+                    <div className="w-24 h-28 border-2 border-dashed border-slate-300 rounded-md flex flex-col items-center justify-center text-center p-2 text-[10px] text-slate-400 bg-slate-50">
+                      <span className="font-semibold text-slate-500">PHOTO</span>
+                      <span>4 × 4 cm</span>
+                      <span>(À coller)</span>
+                    </div>
+                  )}
+                  {student && (
+                    <span className="mt-1.5 font-mono text-[11px] font-bold text-[#0B1933]">
+                      {student.cardId}
+                    </span>
+                  )}
+                </div>
+
+                {/* Identity Grid */}
+                <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Nom de famille
+                    </span>
+                    <span className="font-bold text-slate-900 text-sm">
+                      {student ? student.lastName : '..................................................'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Prénom(s)
+                    </span>
+                    <span className="font-bold text-slate-900 text-sm">
+                      {student ? student.firstName : '..................................................'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Date & lieu de naissance
+                    </span>
+                    <span className="font-medium text-slate-800">
+                      {student
+                        ? `${formatDateFr(student.birthDate)} à ${student.birthPlace}`
+                        : '.... / .... / ........  à  ..............................'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Sexe & Statut d’inscription
+                    </span>
+                    <span className="font-medium text-slate-800">
+                      {student
+                        ? `${student.gender === 'F' ? 'Féminin (F)' : 'Masculin (M)'} · ${
+                            student.status === 'reinscrit' ? 'Réinscription' : 'Nouvelle inscription'
+                          }`
+                        : '[  ] Féminin   [  ] Masculin   ·   [  ] Nouveau   [  ] Ancien'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Unité / Cycle & Programme
+                    </span>
+                    <span className="font-semibold text-[#0B1933]">
+                      {effectiveCycle} · Programme {effectiveProgram}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                      Classe d’affectation
+                    </span>
+                    <span className="font-semibold text-slate-900">
+                      {effectiveClass
+                        ? `${effectiveClass.name} (Salle ${effectiveClass.room})`
+                        : student
+                          ? 'Affectation en cours par la Scolarité'
+                          : '..................................................'}
+                    </span>
+                  </div>
+                  {!student && (
+                    <div className="sm:col-span-2 pt-1 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-[11px] text-slate-500 block">
+                          Établissement d’origine (si nouveau)
+                        </span>
+                        <span className="text-slate-700">..................................................</span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-slate-500 block">
+                          Dernière classe suivie & moyenne
+                        </span>
+                        <span className="text-slate-700">..................................................</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Parent / Legal Tutor & Emergency Contacts */}
+            <div className="border border-slate-300 rounded-lg overflow-hidden">
+              <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#0B1933]">
+                2. Responsable légal (Parent / Tuteur) & Contacts d’urgence
+              </div>
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
+                <div>
+                  <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                    Nom complet du parent / tuteur légal
+                  </span>
+                  <span className="font-bold text-slate-900">
+                    {parent ? parent.fullName : '..................................................'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                    Téléphone principal & WhatsApp (relances / portail)
+                  </span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    {parent
+                      ? `${parent.phone}${
+                          parent.whatsappPhone && parent.whatsappPhone !== parent.phone
+                            ? ` · WA ${parent.whatsappPhone}`
+                            : ''
+                        }`
+                      : '+242 .................................'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                    Adresse e-mail
+                  </span>
+                  <span className="text-slate-800">
+                    {parent?.email ? parent.email : '..................................................'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase tracking-wide text-slate-500 block">
+                    Adresse de résidence
+                  </span>
+                  <span className="text-slate-800">
+                    {parent?.address ? parent.address : '..................................................'}
+                  </span>
+                </div>
+                {!student && (
+                  <div className="sm:col-span-2 pt-1.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">
+                        Contact d’urgence (Nom & lien de parenté)
+                      </span>
+                      <span className="text-slate-700">..................................................</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">
+                        Allergies / Informations médicales à signaler
+                      </span>
+                      <span className="text-slate-700">..................................................</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Required Dossiers & Administrative Checklist */}
+            <div className="border border-slate-300 rounded-lg overflow-hidden">
+              <div className="bg-[#0B1933] text-white px-4 py-2 text-xs font-bold uppercase tracking-wider flex flex-wrap items-center justify-between gap-2">
+                <span>3. Dossiers et pièces justificatives à fournir ({effectiveCycle})</span>
+                <span className="font-mono text-[#E5A923] tabular-nums">
+                  {student
+                    ? `Déposées : ${totalSubmittedCount}/${requiredDocs.length} (${mandatorySubmittedCount}/${mandatoryDocs.length} obligatoires)`
+                    : `${mandatoryDocs.length} pièces obligatoires · ${requiredDocs.length - mandatoryDocs.length} selon situation`}
+                </span>
+              </div>
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-left text-slate-600">
+                    <th className="py-2 px-3 font-semibold w-16">Réf.</th>
+                    <th className="py-2 px-3 font-semibold">Pièce exigée & Précisions</th>
+                    <th className="py-2 px-3 font-semibold w-28">Exigence</th>
+                    <th className="py-2 px-3 font-semibold text-center w-28">Statut dépôt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {requiredDocs.map((doc) => {
+                    const checked = student ? submittedIds.has(doc.id) : false;
+                    const interactive = Boolean(student && canEditDocuments && onUpdateSubmittedDocuments);
+
+                    return (
+                      <tr key={doc.id} className={checked ? 'bg-emerald-50/40' : ''}>
+                        <td className="py-2 px-3 font-mono text-[11px] font-semibold text-slate-500 align-top">
+                          {doc.code}
+                        </td>
+                        <td className="py-2 px-3 align-top">
+                          <div className="font-semibold text-slate-900">{doc.label}</div>
+                          <div className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                            {doc.description}
+                          </div>
+                          {doc.conditionNote && (
+                            <div className="text-[11px] font-medium text-amber-800 mt-0.5">
+                              Note : {doc.conditionNote}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 align-top">
+                          {doc.requirementLevel === 'obligatoire' ? (
+                            <span className="font-semibold text-[#0B1933]">Obligatoire</span>
+                          ) : (
+                            <span className="font-medium text-amber-800">Conditionnel</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-center align-top">
+                          {interactive ? (
+                            <button
+                              type="button"
+                              disabled={savingDocId === doc.id}
+                              onClick={() => handleToggleDoc(doc.id)}
+                              className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold transition-colors ${
+                                checked
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span
+                                className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center ${
+                                  checked
+                                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                                    : 'border-slate-400 bg-white'
+                                }`}
+                              >
+                                {checked && <Check className="w-2.5 h-2.5" />}
+                              </span>
+                              {savingDocId === doc.id
+                                ? '...'
+                                : checked
+                                  ? 'Fourni'
+                                  : 'À fournir'}
+                            </button>
+                          ) : (
+                            <div className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold">
+                              <span
+                                className={`w-3.5 h-3.5 rounded-sm border inline-flex items-center justify-center ${
+                                  checked
+                                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                                    : 'border-slate-400 bg-white'
+                                }`}
+                              >
+                                {checked && <Check className="w-2.5 h-2.5" />}
+                              </span>
+                              <span className={checked ? 'text-emerald-800' : 'text-slate-600'}>
+                                {student ? (checked ? 'Fourni' : 'À fournir') : 'À fournir'}
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 5. Tuition Schedule & Financial Terms */}
+            {resolvedFee && (
+              <div className="border border-slate-300 rounded-lg overflow-hidden">
+                <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#0B1933] flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    4. Conditions tarifaires & Échéancier applicable (
+                    {resolvedFee.classId
+                      ? `Classe ${resolvedFee.className || effectiveClass?.name || ''}`
+                      : `Barème ${effectiveCycle} · ${effectiveProgram}`}
+                    )
+                  </span>
+                  <span className="font-mono tabular-nums text-blue-950">
+                    Total annuel : {formatFcfa(totalExpected)}
+                  </span>
+                </div>
+
+                <div className="p-4 space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Frais d’inscription</div>
+                      <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                        {formatFcfa(resolvedFee.registrationFee)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Scolarité annuelle</div>
+                      <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                        {formatFcfa(resolvedFee.annualTuition)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">
+                        {student ? 'Déjà versé (Caisse)' : 'Total annuel dû'}
+                      </div>
+                      <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
+                        {student ? formatFcfa(totalPaid) : formatFcfa(totalExpected)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">
+                        {student ? 'Solde restant' : '1er versement exigé'}
+                      </div>
+                      <div className="font-mono font-bold text-[#0B1933] tabular-nums mt-0.5">
+                        {student
+                          ? formatFcfa(remainingBalance)
+                          : formatFcfa(
+                              resolvedFee.installments[0]?.amount ?? resolvedFee.registrationFee
+                            )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-left text-slate-600">
+                          <th className="py-2 px-3 font-semibold">Échéance / Tranche</th>
+                          <th className="py-2 px-3 font-semibold">Date limite</th>
+                          <th className="py-2 px-3 font-semibold text-right">Montant FCFA</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {resolvedFee.installments.map((inst) => (
+                          <tr key={inst.label}>
+                            <td className="py-2 px-3 font-medium text-slate-900">{inst.label}</td>
+                            <td className="py-2 px-3 font-mono tabular-nums text-slate-600">
+                              {formatDateFr(inst.dueDate)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                              {formatFcfa(inst.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 6. Complete Documentation & Regulatory Provisions */}
+            <div className="border border-slate-300 rounded-lg overflow-hidden">
+              <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#0B1933]">
+                5. Documentation officielle & Règlement d’inscription
+              </div>
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-[11px] leading-relaxed text-slate-700">
+                <div className="space-y-1.5 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
+                  <div className="font-bold text-[#0B1933] uppercase tracking-wide text-[11px]">
+                    I. Circuit officiel d’inscription (4 étapes)
+                  </div>
+                  <ol className="list-decimal pl-4 space-y-1">
+                    <li>
+                      <strong>Constitution du dossier :</strong> rassembler l’ensemble des pièces
+                      justificatives listées au point 3 ci-dessus.
+                    </li>
+                    <li>
+                      <strong>Contrôle pédagogique & administratif :</strong> dépôt du dossier au
+                      service Scolarité / Gestionnaire de l’unité pour vérification et affectation
+                      de classe.
+                    </li>
+                    <li>
+                      <strong>Validation financière à la Caisse :</strong> règlement des frais
+                      d’inscription et de la 1ère tranche contre quittance officielle numérotée.
+                    </li>
+                    <li>
+                      <strong>Carte scolaire PVC & Accès Portail :</strong> édition de la carte
+                      scolaire (ID unique conservé durant tout le cursus) et remise du code d’accès
+                      Parent.
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="space-y-1.5 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
+                  <div className="font-bold text-[#0B1933] uppercase tracking-wide text-[11px]">
+                    II. Obligations financières & Accès aux bulletins
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1">
+                    <li>
+                      L’inscription n’est définitive qu’après dépôt du dossier complet et règlement
+                      de la 1ère échéance à la Caisse.
+                    </li>
+                    <li>
+                      Les frais d’inscription versés demeurent acquis à l’établissement après
+                      validation administrative du dossier.
+                    </li>
+                    <li>
+                      Tout retard d’échéance non couvert par un moratoire écrit auprès de la
+                      Direction entraîne la suspension temporaire de la consultation des notes et
+                      de la remise des bulletins.
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
+                  <div className="font-bold text-[#0B1933] uppercase tracking-wide text-[11px]">
+                    III. Discipline, Uniforme & Sécurité guérite
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1">
+                    <li>
+                      Le port de l’uniforme réglementaire et de la carte scolaire PVC est exigé
+                      chaque jour à l’entrée de l’établissement (contrôle guérite entrée/sortie).
+                    </li>
+                    <li>
+                      Toute absence ou retard doit être justifié auprès de la Surveillance /
+                      Scolarité sous 48 heures.
+                    </li>
+                    <li>
+                      Les téléphones portables et objets non autorisés sont interdits durant les
+                      heures de cours.
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="space-y-1.5 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
+                  <div className="font-bold text-[#0B1933] uppercase tracking-wide text-[11px]">
+                    IV. Autorisation parentale & Déclaration
+                  </div>
+                  <p>
+                    Je soussigné(e), parent ou tuteur légal de l’élève, certifie exacts les
+                    renseignements fournis sur cette fiche, autorise la Direction du site à prendre
+                    toute mesure médicale d’urgence requise en cas d’incident, et m’engage à
+                    respecter le règlement intérieur ainsi que l’échéancier financier ci-dessus.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 7. Signatures & Institutional Stamp */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1 text-xs text-slate-700">
+              <div className="border border-slate-300 rounded-lg p-3.5 min-h-[88px] flex flex-col justify-between">
+                <div className="font-bold text-slate-900">
+                  Signature du Parent / Tuteur légal
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Précédée de la mention « Lu et approuvé » · Date
+                </div>
+              </div>
+              <div className="border border-slate-300 rounded-lg p-3.5 min-h-[88px] flex flex-col justify-between">
+                <div className="font-bold text-slate-900">
+                  Visa Scolarité / Gestionnaire d’unité
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Contrôle des pièces du dossier & affectation
+                </div>
+              </div>
+              <div className="border border-slate-300 rounded-lg p-3.5 min-h-[88px] flex flex-col justify-between">
+                <div className="font-bold text-slate-900">
+                  Visa Direction · {site ? site.shortName : settings.city}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {settings.city}, le {todayDisplay} · Cachet officiel
                 </div>
               </div>
             </div>

@@ -38,6 +38,7 @@ import {
   getAllowedCyclesForUnits,
   getDefaultCollectionAutomation,
   getFeeForReinscription,
+  getRegistrationDocumentsForCycle,
   resolveFeeGridItem,
   suggestNextClassAndCycle,
 } from '../shared/schoolEngine';
@@ -69,6 +70,7 @@ import {
 } from '../utils/format';
 import {
   ReceiptModal,
+  RegistrationFormModal,
   ReinscriptionCertificateModal,
   ReminderNoticeModal,
   StudentAvatar,
@@ -201,6 +203,10 @@ export const ScolariteView: React.FC<{
     null
   );
   const [lastReenrollmentCert, setLastReenrollmentCert] = useState<ReenrollmentRecord | null>(null);
+  const [registrationFormTarget, setRegistrationFormTarget] = useState<
+    { mode: 'student'; student: Student } | { mode: 'blank' } | null
+  >(null);
+  const [lastEnrolledStudent, setLastEnrolledStudent] = useState<Student | null>(null);
 
   // Re-enrollment filters & forms
   const [reinscriptionFilter, setReinscriptionFilter] = useState<
@@ -333,6 +339,7 @@ export const ScolariteView: React.FC<{
     newParentEmail: '',
     newParentAddress: '',
     newParentCode: '',
+    submittedDocuments: [] as string[],
   });
   const [photoError, setPhotoError] = useState<string | null>(null);
 
@@ -613,6 +620,8 @@ export const ScolariteView: React.FC<{
     e.preventDefault();
     setBusy(true);
     setFeedback(null);
+    setLastReenrollmentCert(null);
+    setLastEnrolledStudent(null);
     try {
       const payload =
         enrollForm.parentMode === 'existing'
@@ -628,6 +637,7 @@ export const ScolariteView: React.FC<{
               program: enrollForm.program,
               classId: enrollForm.classId || null,
               parentId: enrollForm.parentId,
+              submittedDocuments: enrollForm.submittedDocuments,
             }
           : {
               firstName: enrollForm.firstName,
@@ -640,6 +650,7 @@ export const ScolariteView: React.FC<{
               cycle: enrollForm.cycle,
               program: enrollForm.program,
               classId: enrollForm.classId || null,
+              submittedDocuments: enrollForm.submittedDocuments,
               newParent: {
                 fullName: enrollForm.newParentName,
                 phone: enrollForm.newParentPhone,
@@ -657,6 +668,7 @@ export const ScolariteView: React.FC<{
       await onRefresh();
       setShowEnrollModal(false);
       setPhotoError(null);
+      setLastEnrolledStudent(res.student);
       setEnrollForm({
         ...enrollForm,
         firstName: '',
@@ -667,6 +679,7 @@ export const ScolariteView: React.FC<{
         newParentEmail: '',
         newParentAddress: '',
         newParentCode: '',
+        submittedDocuments: [],
       });
       setFeedback({
         type: 'ok',
@@ -680,6 +693,20 @@ export const ScolariteView: React.FC<{
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleToggleStudentDocument = async (student: Student, nextDocs: string[]) => {
+    const res = await apiRequest<{ student: Student }>(
+      `/api/students/${student.id}`,
+      { method: 'PUT', body: JSON.stringify({ submittedDocuments: nextDocs }) },
+      session
+    );
+    setRegistrationFormTarget((prev) =>
+      prev && prev.mode === 'student' && prev.student.id === student.id
+        ? { mode: 'student', student: res.student }
+        : prev
+    );
+    await onRefresh();
   };
 
   const handleEditStudentSubmit = async (e: React.FormEvent) => {
@@ -1798,7 +1825,19 @@ export const ScolariteView: React.FC<{
           }`}
         >
           <span>{feedback.text}</span>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {feedback.type === 'ok' && lastEnrolledStudent && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRegistrationFormTarget({ mode: 'student', student: lastEnrolledStudent })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B1933] bg-[#E5A923] hover:bg-[#d89b18] rounded-md"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Fiche d’inscription PDF
+              </button>
+            )}
             {feedback.type === 'ok' && lastReenrollmentCert && (
               <button
                 type="button"
@@ -1814,6 +1853,7 @@ export const ScolariteView: React.FC<{
               onClick={() => {
                 setFeedback(null);
                 setLastReenrollmentCert(null);
+                setLastEnrolledStudent(null);
               }}
               className="text-xs underline shrink-0"
             >
@@ -1866,16 +1906,26 @@ export const ScolariteView: React.FC<{
               </select>
             </div>
 
-            {canModifyScolarite && !isReadOnly && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowEnrollModal(true)}
-                className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                onClick={() => setRegistrationFormTarget({ mode: 'blank' })}
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0B1933] bg-[#E5A923] hover:bg-[#d89b18] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                <UserPlus className="w-4 h-4" />
-                Nouvelle inscription
+                <FileText className="w-4 h-4" />
+                Fiche d’inscription vierge
               </button>
-            )}
+              {canModifyScolarite && !isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowEnrollModal(true)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Nouvelle inscription
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -1935,6 +1985,17 @@ export const ScolariteView: React.FC<{
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRegistrationFormTarget({ mode: 'student', student: stu })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0B1933] bg-amber-50 border border-amber-300 rounded-md hover:bg-amber-100"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Fiche ({(stu.submittedDocuments || []).length}/
+                          {getRegistrationDocumentsForCycle(stu.cycle).length})
+                        </button>
                         <button
                           type="button"
                           onClick={() => setCardStudent(stu)}
@@ -2060,6 +2121,10 @@ export const ScolariteView: React.FC<{
                             <div className="text-xs text-slate-500">
                               {stu.cycle} · {stu.program}
                             </div>
+                            <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                              Dossier : {(stu.submittedDocuments || []).length}/
+                              {getRegistrationDocumentsForCycle(stu.cycle).length} pièces
+                            </div>
                           </td>
                           <td className="py-3 px-4">
                             <div className="text-slate-800">{parent?.fullName || '—'}</div>
@@ -2094,6 +2159,17 @@ export const ScolariteView: React.FC<{
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRegistrationFormTarget({ mode: 'student', student: stu })
+                                }
+                                title="Générer la fiche d’inscription & dossiers à fournir (PDF)"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0B1933] bg-amber-50 border border-amber-300 rounded-md hover:bg-amber-100 whitespace-nowrap"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                Fiche
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => setCardStudent(stu)}
@@ -4568,6 +4644,48 @@ export const ScolariteView: React.FC<{
               )}
             </div>
 
+            {/* Pièces du dossier fournies */}
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800">
+                  Pièces justificatives déjà fournies ({enrollForm.cycle})
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                  {enrollForm.submittedDocuments.length}/
+                  {getRegistrationDocumentsForCycle(enrollForm.cycle).length} cochée(s)
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                {getRegistrationDocumentsForCycle(enrollForm.cycle).map((doc) => {
+                  const isChecked = enrollForm.submittedDocuments.includes(doc.id);
+                  return (
+                    <label
+                      key={doc.id}
+                      className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer hover:text-slate-950"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...enrollForm.submittedDocuments, doc.id]
+                            : enrollForm.submittedDocuments.filter((id) => id !== doc.id);
+                          setEnrollForm({ ...enrollForm, submittedDocuments: next });
+                        }}
+                        className="mt-0.5 rounded border-slate-300"
+                      />
+                      <span>
+                        <span className="font-mono text-[11px] text-slate-500 mr-1">
+                          {doc.code}
+                        </span>
+                        <span className="font-medium">{doc.label}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
               <button
                 type="button"
@@ -4675,6 +4793,48 @@ export const ScolariteView: React.FC<{
                 </select>
               </div>
             </div>
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-800">
+                  Pièces du dossier fournies ({editingStudent.cycle})
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                  {(editingStudent.submittedDocuments || []).length}/
+                  {getRegistrationDocumentsForCycle(editingStudent.cycle).length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                {getRegistrationDocumentsForCycle(editingStudent.cycle).map((doc) => {
+                  const docs = editingStudent.submittedDocuments || [];
+                  const isChecked = docs.includes(doc.id);
+                  return (
+                    <label
+                      key={doc.id}
+                      className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...docs, doc.id]
+                            : docs.filter((id) => id !== doc.id);
+                          setEditingStudent({ ...editingStudent, submittedDocuments: next });
+                        }}
+                        className="mt-0.5 rounded border-slate-300"
+                      />
+                      <span>
+                        <span className="font-mono text-[11px] text-slate-500 mr-1">
+                          {doc.code}
+                        </span>
+                        {doc.label}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
               <button
                 type="button"
@@ -6653,6 +6813,33 @@ export const ScolariteView: React.FC<{
             parent={state.parents.find((p) => p.id === stu.parentId)}
             settings={state.settings}
             onClose={() => setReinscriptionCertModal(null)}
+          />
+        );
+      })()}
+
+      {registrationFormTarget && (() => {
+        const stu =
+          registrationFormTarget.mode === 'student'
+            ? state.students.find((s) => s.id === registrationFormTarget.student.id) ||
+              registrationFormTarget.student
+            : undefined;
+        const targetSiteId = stu?.siteId || activeSiteId;
+        const targetSite =
+          state.sites.find((s) => s.id === targetSiteId) || state.sites[0];
+        return (
+          <RegistrationFormModal
+            student={stu}
+            schoolClass={stu ? state.classes.find((c) => c.id === stu.classId) : undefined}
+            parent={stu ? state.parents.find((p) => p.id === stu.parentId) : undefined}
+            site={targetSite}
+            classes={state.classes}
+            feeGrid={state.feeGrid}
+            payments={state.payments}
+            settings={state.settings}
+            allowedCycles={allowedCycles}
+            canEditDocuments={Boolean(stu && canModifyScolarite && !isReadOnly)}
+            onUpdateSubmittedDocuments={handleToggleStudentDocument}
+            onClose={() => setRegistrationFormTarget(null)}
           />
         );
       })()}

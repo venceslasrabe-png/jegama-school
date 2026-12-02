@@ -50,6 +50,7 @@ export {
   roundFcfaAmount,
   runAutomaticOverdueNotifications,
   sanitizeDbForClient,
+  sanitizeSubmittedDocuments,
   suggestNextClassAndCycle,
 } from '../src/shared/schoolEngine';
 

@@ -31,6 +31,7 @@ import {
   resolveFeeGridItem,
   runAutomaticOverdueNotifications,
   sanitizeDbForClient,
+  sanitizeSubmittedDocuments,
   type ActorContext,
 } from './shared/schoolEngine';
 import type {
@@ -447,6 +448,7 @@ export async function handleLocalApiRequest<T>(
       parentId,
       academicYear: db.settings.currentAcademicYear,
       status: 'inscrit',
+      submittedDocuments: sanitizeSubmittedDocuments(body.submittedDocuments),
       createdAt: new Date().toISOString(),
     };
     db.students.push(student);
@@ -511,6 +513,10 @@ export async function handleLocalApiRequest<T>(
       classId: updates.classId !== undefined ? updates.classId : existing.classId,
       parentId: updates.parentId ?? existing.parentId,
       status: updates.status ?? existing.status,
+      submittedDocuments:
+        updates.submittedDocuments !== undefined
+          ? sanitizeSubmittedDocuments(updates.submittedDocuments)
+          : existing.submittedDocuments || [],
     };
     addAuditLog(
       db,

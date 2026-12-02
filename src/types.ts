@@ -175,7 +175,18 @@ export interface Student {
   parentId: string;
   academicYear: string;
   status: StudentStatus;
+  submittedDocuments?: string[];
   createdAt: string;
+}
+
+export interface RegistrationDocumentRequirement {
+  id: string;
+  code: string;
+  label: string;
+  description: string;
+  requirementLevel: 'obligatoire' | 'conditionnel';
+  conditionNote?: string;
+  appliesToCycles?: SchoolCycle[];
 }
 
 export interface PaymentNotification {

@@ -15,6 +15,7 @@ import type {
   PayslipPaymentMethod,
   ReenrollmentDecision,
   ReenrollmentRecord,
+  RegistrationDocumentRequirement,
   ReminderChannel,
   ReminderStatus,
   SchoolCycle,
@@ -97,6 +98,116 @@ export function getAllowedCyclesForUnits(units?: TrainingUnit[] | null): SchoolC
     result.push('Lycée Général', 'Lycée Technique');
   }
   return result;
+}
+
+export const REGISTRATION_DOCUMENT_CATALOG: RegistrationDocumentRequirement[] = [
+  {
+    id: 'acte_naissance',
+    code: 'DOC-01',
+    label: 'Copie intégrale ou extrait d’acte de naissance (légalisé)',
+    description:
+      'Original ou photocopie certifiée conforme à l’état civil précisant les noms, prénoms, date et lieu de naissance.',
+    requirementLevel: 'obligatoire',
+  },
+  {
+    id: 'photos_identite',
+    code: 'DOC-02',
+    label: '4 photos d’identité récentes en couleur (format passeport)',
+    description:
+      'Fond clair, tenue correcte — requises pour le dossier physique et l’édition de la carte scolaire PVC sécurisée.',
+    requirementLevel: 'obligatoire',
+  },
+  {
+    id: 'piece_identite_parent',
+    code: 'DOC-03',
+    label: 'Copie de la pièce d’identité du parent ou tuteur légal',
+    description:
+      'Carte nationale d’identité, passeport ou carte de séjour en cours de validité, accompagnée d’un numéro WhatsApp actif.',
+    requirementLevel: 'obligatoire',
+  },
+  {
+    id: 'carnet_sante_medical',
+    code: 'DOC-04',
+    label: 'Certificat médical d’aptitude & copie du carnet de vaccination',
+    description:
+      'Attestation d’aptitude scolaire et sportive (EPS), avec mention obligatoire des allergies, groupe sanguin et contacts d’urgence.',
+    requirementLevel: 'obligatoire',
+  },
+  {
+    id: 'bulletins_anterieurs',
+    code: 'DOC-05',
+    label: 'Bulletins scolaires / Livret de l’année précédente',
+    description:
+      'Relevés des 3 trimestres (ou bulletin annuel avec décision de passage) attestant le niveau scolaire acquis.',
+    requirementLevel: 'obligatoire',
+    appliesToCycles: ['Primaire', 'Collège', 'Lycée Général', 'Lycée Technique'],
+  },
+  {
+    id: 'certificat_transfert',
+    code: 'DOC-06',
+    label: 'Certificat de scolarité ou attestation de transfert',
+    description:
+      'Document délivré par l’établissement d’origine pour tout nouvel élève issu d’une autre école.',
+    requirementLevel: 'conditionnel',
+    conditionNote: 'Obligatoire pour tout nouvel élève venant d’un autre établissement',
+  },
+  {
+    id: 'attestation_cepe',
+    code: 'DOC-07',
+    label: 'Attestation d’admission au CEPE (ou équivalent)',
+    description:
+      'Copie certifiée de l’attestation de réussite au CEPE exigée pour l’entrée au Collège (6ème et niveaux supérieurs).',
+    requirementLevel: 'conditionnel',
+    conditionNote: 'Obligatoire à l’entrée en 6ème / Collège',
+    appliesToCycles: ['Collège'],
+  },
+  {
+    id: 'attestation_bepc',
+    code: 'DOC-08',
+    label: 'Attestation d’admission au BEPC / Brevet des collèges',
+    description:
+      'Copie certifiée de l’attestation de réussite au BEPC exigée pour l’inscription au Lycée Général ou Technique.',
+    requirementLevel: 'conditionnel',
+    conditionNote: 'Obligatoire à l’entrée en Seconde / Lycée',
+    appliesToCycles: ['Lycée Général', 'Lycée Technique'],
+  },
+  {
+    id: 'engagement_financier_reglement',
+    code: 'DOC-09',
+    label: 'Fiche d’engagement financier & Règlement intérieur signés',
+    description:
+      'Acceptation écrite de l’échéancier des tranches de scolarité, du règlement intérieur et du port de l’uniforme.',
+    requirementLevel: 'obligatoire',
+  },
+  {
+    id: 'recu_caisse_inscription',
+    code: 'DOC-10',
+    label: 'Quittance Caisse des frais d’inscription et 1ère tranche',
+    description:
+      'Reçu officiel délivré par la Caisse du site après encaissement, conditionnant la remise de la carte PVC.',
+    requirementLevel: 'obligatoire',
+  },
+];
+
+export function getRegistrationDocumentsForCycle(
+  cycle?: SchoolCycle | null
+): RegistrationDocumentRequirement[] {
+  if (!cycle) return REGISTRATION_DOCUMENT_CATALOG;
+  return REGISTRATION_DOCUMENT_CATALOG.filter(
+    (doc) => !doc.appliesToCycles || doc.appliesToCycles.includes(cycle)
+  );
+}
+
+export function sanitizeSubmittedDocuments(docs: unknown): string[] {
+  if (!Array.isArray(docs)) return [];
+  const validIds = new Set(REGISTRATION_DOCUMENT_CATALOG.map((d) => d.id));
+  const unique = new Set<string>();
+  for (const item of docs) {
+    if (typeof item === 'string' && validIds.has(item)) {
+      unique.add(item);
+    }
+  }
+  return Array.from(unique);
 }
 
 export function getDefaultSites(): SchoolSite[] {
@@ -2580,6 +2691,66 @@ export function ensureMultiSiteData(db: SchoolDatabase): SchoolDatabase {
         password: 'jegama2026',
         active: true,
         lastLogin: isoDaysAgo(0, 8, 40).iso,
+      },
+      {
+        id: 'usr-s2-guerite',
+        username: 'guerite.site2',
+        fullName: 'M. Brice Mavoungou',
+        role: 'surveillant',
+        siteId: 'site-2',
+        allowedUnits: [...ALL_TRAINING_UNITS],
+        poleTitle: 'Guérite & Surveillance · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-enseignant',
+        username: 'enseignant.site2',
+        fullName: 'M. Giscard Mavoungou',
+        role: 'enseignant',
+        siteId: 'site-2',
+        allowedUnits: [...ALL_TRAINING_UNITS],
+        poleTitle: 'Corps Enseignant · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-scolarite',
+        username: 'scolarite.site2',
+        fullName: 'Mme Clarisse Poaty',
+        role: 'scolarite',
+        siteId: 'site-2',
+        allowedUnits: [...ALL_TRAINING_UNITS],
+        poleTitle: 'Service Scolarité · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-caisse',
+        username: 'caisse.site2',
+        fullName: 'Mme Tatiana Loufoua',
+        role: 'caisse',
+        siteId: 'site-2',
+        allowedUnits: [...ALL_TRAINING_UNITS],
+        poleTitle: 'Caisse & Recouvrement · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
+      },
+      {
+        id: 'usr-s2-secretariat',
+        username: 'secretariat.site2',
+        fullName: 'Mme Doriane Tchibinda',
+        role: 'secretariat',
+        siteId: 'site-2',
+        allowedUnits: [...ALL_TRAINING_UNITS],
+        poleTitle: 'Secrétariat Pédagogique · Site 2',
+        password: 'jegama2026',
+        active: true,
+        lastLogin: null,
       },
     ];
 

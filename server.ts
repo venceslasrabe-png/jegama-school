@@ -35,6 +35,7 @@ import {
   resolveFeeGridItem,
   runAutomaticOverdueNotifications,
   sanitizeDbForClient,
+  sanitizeSubmittedDocuments,
   saveDatabase,
 } from './server/db';
 import type {
@@ -390,6 +391,7 @@ async function startServer() {
       parentId,
       academicYear: db.settings.currentAcademicYear,
       status: 'inscrit',
+      submittedDocuments: sanitizeSubmittedDocuments(body.submittedDocuments),
       createdAt: new Date().toISOString(),
     };
 
@@ -461,6 +463,10 @@ async function startServer() {
       classId: updates.classId !== undefined ? updates.classId : existing.classId,
       parentId: updates.parentId ?? existing.parentId,
       status: updates.status ?? existing.status,
+      submittedDocuments:
+        updates.submittedDocuments !== undefined
+          ? sanitizeSubmittedDocuments(updates.submittedDocuments)
+          : existing.submittedDocuments || [],
     };
     addAuditLog(
       db,

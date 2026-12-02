@@ -47,7 +47,7 @@
       "role": "enseignant",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T11:12:44.971Z",
+      "lastLogin": "2026-12-02T12:17:27.273Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -63,7 +63,7 @@
       "role": "scolarite",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T12:14:55.955Z",
+      "lastLogin": "2026-12-02T12:17:27.281Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -79,7 +79,7 @@
       "role": "caisse",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T08:12:00.000Z",
+      "lastLogin": "2026-12-02T12:17:27.289Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -95,7 +95,7 @@
       "role": "secretariat",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T07:50:00.000Z",
+      "lastLogin": "2026-12-02T12:17:27.299Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -111,7 +111,7 @@
       "role": "surveillant",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-17T06:45:00.000Z",
+      "lastLogin": "2026-12-02T12:17:27.255Z",
       "siteId": "site-1",
       "allowedUnits": [
         "prescolaire",
@@ -127,7 +127,7 @@
       "role": "direction",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T10:43:14.714Z",
+      "lastLogin": "2026-12-02T12:17:27.404Z",
       "siteId": "all",
       "allowedUnits": [
         "prescolaire",
@@ -144,7 +144,7 @@
       "role": "admin",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-11-24T11:12:45.001Z",
+      "lastLogin": "2026-12-02T12:17:27.409Z",
       "siteId": "all",
       "allowedUnits": [
         "prescolaire",
@@ -166,7 +166,7 @@
       "poleTitle": "Directeur Préscolaire & Primaire · Site 1",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:10:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.324Z"
     },
     {
       "id": "usr-s1-gest-pre",
@@ -180,7 +180,7 @@
       "poleTitle": "Gestionnaire Préscolaire · Site 1",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:18:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.309Z"
     },
     {
       "id": "usr-s1-gest-pri",
@@ -194,7 +194,7 @@
       "poleTitle": "Gestionnaire Primaire · Site 1",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:22:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.317Z"
     },
     {
       "id": "usr-s1-dir-cl",
@@ -209,7 +209,7 @@
       "poleTitle": "Directeur Collège & Lycée · Site 1",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:05:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.332Z"
     },
     {
       "id": "usr-s2-dir-pp",
@@ -224,7 +224,7 @@
       "poleTitle": "Directeur Préscolaire & Primaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:30:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.390Z"
     },
     {
       "id": "usr-s2-gest-pre",
@@ -238,7 +238,7 @@
       "poleTitle": "Gestionnaire Préscolaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": null
+      "lastLogin": "2026-12-02T12:17:27.377Z"
     },
     {
       "id": "usr-s2-gest-pri",
@@ -252,7 +252,7 @@
       "poleTitle": "Gestionnaire Primaire · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": null
+      "lastLogin": "2026-12-02T12:17:27.384Z"
     },
     {
       "id": "usr-s2-dir-cl",
@@ -267,7 +267,92 @@
       "poleTitle": "Directeur Collège & Lycée · Site 2",
       "password": "jegama2026",
       "active": true,
-      "lastLogin": "2026-12-02T08:40:00.000Z"
+      "lastLogin": "2026-12-02T12:17:27.399Z"
+    },
+    {
+      "id": "usr-s2-guerite",
+      "username": "guerite.site2",
+      "fullName": "M. Brice Mavoungou",
+      "role": "surveillant",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Guérite & Surveillance · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T12:17:27.341Z"
+    },
+    {
+      "id": "usr-s2-enseignant",
+      "username": "enseignant.site2",
+      "fullName": "M. Giscard Mavoungou",
+      "role": "enseignant",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Corps Enseignant · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T12:17:27.353Z"
+    },
+    {
+      "id": "usr-s2-scolarite",
+      "username": "scolarite.site2",
+      "fullName": "Mme Clarisse Poaty",
+      "role": "scolarite",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Service Scolarité · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T12:17:27.360Z"
+    },
+    {
+      "id": "usr-s2-caisse",
+      "username": "caisse.site2",
+      "fullName": "Mme Tatiana Loufoua",
+      "role": "caisse",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Caisse & Recouvrement · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T12:17:27.365Z"
+    },
+    {
+      "id": "usr-s2-secretariat",
+      "username": "secretariat.site2",
+      "fullName": "Mme Doriane Tchibinda",
+      "role": "secretariat",
+      "siteId": "site-2",
+      "allowedUnits": [
+        "prescolaire",
+        "primaire",
+        "college",
+        "lycee"
+      ],
+      "poleTitle": "Secrétariat Pédagogique · Site 2",
+      "password": "jegama2026",
+      "active": true,
+      "lastLogin": "2026-12-02T12:17:27.371Z"
     }
   ],
   "periods": [
@@ -1268,7 +1353,8 @@
       "academicYear": "2026-2027",
       "status": "inscrit",
       "createdAt": "2026-09-05T14:00:00.000Z",
-      "siteId": "site-1"
+      "siteId": "site-1",
+      "submittedDocuments": []
     },
     {
       "id": "stu-5",
@@ -2638,6 +2724,30 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1796209987978-ydr8",
+      "siteId": "site-1",
+      "timestamp": "2026-12-02T11:13:07.978Z",
+      "userId": "usr-s1-gest-pre",
+      "userName": "Mme Nadine Koumba",
+      "userRole": "gestionnaire",
+      "action": "Modification dossier élève",
+      "entityType": "Élève",
+      "entityId": "JS-26-0004",
+      "details": "Mise à jour du dossier de Noah NGOMA."
+    },
+    {
+      "id": "aud-1796209987964-d7v8",
+      "siteId": "site-1",
+      "timestamp": "2026-12-02T11:13:07.964Z",
+      "userId": "usr-s1-gest-pre",
+      "userName": "Mme Nadine Koumba",
+      "userRole": "gestionnaire",
+      "action": "Modification dossier élève",
+      "entityType": "Élève",
+      "entityId": "JS-26-0004",
+      "details": "Mise à jour du dossier de Noah NGOMA."
+    },
     {
       "id": "aud-1796205484206-fwf1",
       "timestamp": "2026-12-02T09:58:04.206Z",
